@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
 
 from app.config import get_settings
-from app.database import init_db
+from app.database import bootstrap_admin_from_env, init_db
 from app.middleware import SecurityHeadersAndOriginMiddleware
 from app.routers import account, admin, auth, pages
 
@@ -25,6 +25,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    bootstrap_admin_from_env()
     yield
 
 

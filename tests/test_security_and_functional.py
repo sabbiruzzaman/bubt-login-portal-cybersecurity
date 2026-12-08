@@ -551,3 +551,21 @@ def test_admin_dashboard_monitoring_user_mgmt_and_password_change(client: TestCl
     client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf2})
     assert _login_user(client, "pentestuser", "CyberOps#2026!Qx").status_code == 401
 
+
+def test_env_bootstrap_initial_admin(test_env, monkeypatch):
+    db_mod, _main_mod, _rl_mod = test_env
+    from sqlalchemy import select
+    from app.models import User
+
+    monkeypatch.setenv("INITIAL_ADMIN_USERNAME", "cloudadmin")
+    monkeypatch.setenv("INITIAL_ADMIN_EMAIL", "cloudadmin@bubt.edu.bd")
+    monkeypatch.setenv("INITIAL_ADMIN_PASSWORD", "CloudBUBT#2026!Qx")
+    assert db_mod.bootstrap_admin_from_env() is True
+    # Running again when users exist is a no-op
+    assert db_mod.bootstrap_admin_from_env() is False
+
+    with db_mod.SessionLocal() as db:
+        u = db.scalar(select(User).where(User.username == "cloudadmin"))
+        assert u is not None
+        assert u.role.name == "admin"
+
