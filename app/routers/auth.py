@@ -22,7 +22,7 @@ from app.dependencies import (
     verify_session_csrf,
 )
 from app.middleware import get_client_ip
-from app.models import LoginActivity, PendingMfaChallenge, User, UserSession
+from app.models import LoginActivity, PendingMfaChallenge, Role, RoleRequest, User, UserSession
 from app.monitoring import (
     compute_account_security_status,
     is_unusual_login,
@@ -35,6 +35,7 @@ from app.schemas import (
     MfaConfirmRequest,
     MfaDisableRequest,
     MfaVerifyRequest,
+    RegisterRequest,
 )
 from app.security import (
     DUMMY_PASSWORD_HASH,
@@ -186,6 +187,143 @@ def get_csrf_token(
             **_cookie_kwargs(max_age=7200),
         )
     return {"csrf_token": compute_pre_csrf_token(nonce)}
+
+
+@router.post("/register", status_code=status.HTTP_201_CREATED)
+def register_account(
+    payload: RegisterRequest,
+    request: Request,
+    _csrf: None = Depends(verify_pre_auth_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Public self-registration strictly provisioned with least-privilege 'user' role."""
+    ip_address = get_client_ip(request)
+    ua = sanitize_user_agent(request.headers.get("user-agent"))
+
+    allowed, retry_after = rate_limiter.check_and_record(
+        f"register:{ip_address}",
+        5,
+        60,
+    )
+    if not allowed:
+        log_security_event(
+            db,
+            event_type="RATE_LIMIT_EXCEEDED",
+            severity="HIGH",
+            ip_address=ip_address,
+            user_agent=ua,
+            resource="/api/auth/register",
+            message="Registration rate limit exceeded for IP address.",
+            metadata={"retry_after": retry_after},
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many registration attempts. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    if detect_suspicious_input(payload.username) or detect_suspicious_input(payload.display_name):
+        log_security_event(
+            db,
+            event_type="SUSPICIOUS_INPUT",
+            severity="HIGH",
+            ip_address=ip_address,
+            user_agent=ua,
+            resource="/api/auth/register",
+            message="Suspicious payload detected during account registration.",
+        )
+
+    normalized_email = payload.email.lower()
+    existing = db.scalar(
+        select(User).where(
+            or_(
+                func.lower(User.username) == payload.username,
+                func.lower(User.email) == normalized_email,
+            )
+        )
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username or email is already registered.",
+        )
+
+    strength_errors = validate_password_strength(
+        payload.password,
+        username=payload.username,
+        email=normalized_email,
+    )
+    if strength_errors:
+        raise HTTPException(status_code=422, detail=" ".join(strength_errors))
+
+    user_role = db.scalar(select(Role).where(Role.name == "user"))
+    if not user_role:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="System role configuration missing.",
+        )
+
+    user = User(
+        username=payload.username,
+        email=normalized_email,
+        display_name=payload.display_name,
+        password_hash=hash_password(payload.password),
+        role_id=user_role.id,
+        is_active=True,
+    )
+    db.add(user)
+    db.flush()
+
+    log_security_event(
+        db,
+        event_type="USER_REGISTERED",
+        severity="INFO",
+        user_id=user.id,
+        actor_username=user.username,
+        ip_address=ip_address,
+        user_agent=ua,
+        resource="/api/auth/register",
+        message=f"New account '{user.username}' registered with standard 'user' access.",
+    )
+
+    approval_status = "active"
+    if payload.requested_role in {"analyst", "admin"}:
+        approval_status = "pending"
+        db.add(
+            RoleRequest(
+                user_id=user.id,
+                current_role="user",
+                requested_role=payload.requested_role,
+                reason="Requested during account registration",
+                status="pending",
+            )
+        )
+        log_security_event(
+            db,
+            event_type="ROLE_REQUEST_SUBMITTED",
+            severity="INFO",
+            user_id=user.id,
+            actor_username=user.username,
+            ip_address=ip_address,
+            user_agent=ua,
+            resource="/api/auth/register",
+            message=f"New user '{user.username}' requested '{payload.requested_role}' access (pending admin approval).",
+        )
+
+    db.commit()
+    msg = (
+        f"Account created with Standard User access. Your '{payload.requested_role}' request is pending Main Admin approval."
+        if approval_status == "pending"
+        else "Standard user account created. You can sign in now."
+    )
+    return {
+        "status": "registered",
+        "approval_status": approval_status,
+        "requested_role": payload.requested_role,
+        "message": msg,
+        "user": _user_summary(user),
+    }
 
 
 @router.post("/login")

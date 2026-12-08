@@ -28,8 +28,14 @@
       </div>
     </div>
 
+    <div class="auth-tabs" role="tablist" aria-label="Authentication Mode">
+      <button type="button" id="tab-login" class="auth-tab active" role="tab" aria-selected="true">Sign In</button>
+      <button type="button" id="tab-register" class="auth-tab" role="tab" aria-selected="false">Create Account</button>
+    </div>
+
     <div id="auth-alert" class="alert alert-error hidden" role="alert"></div>
     <div id="auth-info" class="alert alert-info hidden" role="status"></div>
+    <div id="auth-success" class="alert alert-success hidden" role="status"></div>
 
     <!-- Step 1: Primary Credentials -->
     <form id="login-form" novalidate data-next-url="{{ next_url }}">
@@ -125,6 +131,58 @@
       </div>
     </form>
 
+    <!-- Self-Registration Form (Least-Privilege User Role) -->
+    <form id="register-form" class="hidden" novalidate autocomplete="off">
+      <p class="reg-note">
+        New accounts receive <strong>Standard User</strong> access only. Elevated roles (Analyst / Admin) require Administrator approval.
+      </p>
+      <div class="form-group">
+        <label class="form-label" for="reg-username">Username</label>
+        <input id="reg-username" type="text" class="form-control mono" autocomplete="off" placeholder="e.g. john_sec" required minlength="3" maxlength="50" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="reg-email">Email</label>
+        <input id="reg-email" type="email" class="form-control" autocomplete="off" placeholder="student@bubt.edu.bd" required />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="reg-display-name">Display Name</label>
+        <input id="reg-display-name" type="text" class="form-control" autocomplete="off" placeholder="Your Full Name" required minlength="2" maxlength="80" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="reg-role">Account Role</label>
+        <select id="reg-role" class="form-select">
+          <option value="user">user (Instant Standard Access)</option>
+          <option value="analyst">analyst (Requires Main Admin Approval)</option>
+          <option value="admin">admin (Requires Main Admin Approval)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="reg-password">Strong Password (&ge;12 chars)</label>
+        <div class="input-wrapper">
+          <input id="reg-password" type="password" class="form-control has-toggle" autocomplete="new-password" placeholder="Create a strong password" required minlength="12" maxlength="128" />
+          <button type="button" class="toggle-password-btn" data-password-toggle="reg-password" aria-label="Show password" aria-pressed="false">
+            <svg class="icon-eye-open" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+            <svg class="icon-eye-closed hidden" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="policy-box">
+        <p class="policy-title">Password Security Policy</p>
+        <ul id="reg-password-policy" class="policy-checklist">
+          <li class="policy-item" data-rule="length">12+ characters</li>
+          <li class="policy-item" data-rule="upper">Uppercase (A-Z)</li>
+          <li class="policy-item" data-rule="lower">Lowercase (a-z)</li>
+          <li class="policy-item" data-rule="digit">Number (0-9)</li>
+          <li class="policy-item" data-rule="symbol">Symbol (!@#$...)</li>
+          <li class="policy-item" data-rule="nouser">Excludes username</li>
+        </ul>
+      </div>
+      <button type="submit" id="reg-submit" class="btn btn-primary btn-block">
+        <span id="reg-spinner" class="spinner hidden" aria-hidden="true"></span>
+        <span id="reg-btn-label">Create Account</span>
+      </button>
+    </form>
+
     <footer class="auth-footer">
       All authentication attempts are rate-limited and audited. Authorized access only.
     </footer>
@@ -133,5 +191,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/login.js?v=3"></script>
+<script src="/static/js/login.js?v=8"></script>
 {% endblock %}

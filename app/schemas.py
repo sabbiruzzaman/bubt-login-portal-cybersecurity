@@ -102,3 +102,52 @@ class AdminUpdateUserRequest(StrictModel):
         if v is not None and not _DISPLAY_NAME_RE.fullmatch(v):
             raise ValueError("Display name contains disallowed characters.")
         return v
+
+
+class RegisterRequest(StrictModel):
+    """Public self-registration schema. Initial role is always 'user'; elevated requests require admin approval."""
+
+    username: str = Field(..., min_length=3, max_length=50)
+    email: SafeEmailStr
+    display_name: str = Field(..., min_length=2, max_length=80)
+    password: str = Field(..., min_length=12, max_length=128)
+    requested_role: Literal["user", "analyst", "admin"] = "user"
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        if not _USERNAME_RE.fullmatch(v):
+            raise ValueError(
+                "Username must be 3-50 characters and contain only letters, digits, ., _, or -."
+            )
+        return v.lower()
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, v: str) -> str:
+        if not _DISPLAY_NAME_RE.fullmatch(v):
+            raise ValueError("Display name contains disallowed characters.")
+        return v
+
+
+class RoleUpgradeRequest(StrictModel):
+    requested_role: Literal["analyst", "admin"]
+    reason: str = Field(default="", max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, v: str) -> str:
+        if "<" in v or ">" in v or any(ord(c) < 32 for c in v):
+            raise ValueError("Reason contains disallowed characters.")
+        return v
+
+
+class RoleDecisionRequest(StrictModel):
+    note: str = Field(default="", max_length=255)
+
+    @field_validator("note")
+    @classmethod
+    def validate_note(cls, v: str) -> str:
+        if "<" in v or ">" in v or any(ord(c) < 32 for c in v):
+            raise ValueError("Review note contains disallowed characters.")
+        return v

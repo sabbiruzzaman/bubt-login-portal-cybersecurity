@@ -569,3 +569,129 @@ def test_env_bootstrap_initial_admin(test_env, monkeypatch):
         assert u is not None
         assert u.role.name == "admin"
 
+
+def test_public_registration_and_admin_role_approval_flow(client: TestClient, seeded_users):
+    # CSRF required on registration
+    no_csrf = client.post(
+        "/api/auth/register",
+        json={
+            "username": "selfreg1",
+            "email": "selfreg1@bubt.edu.bd",
+            "display_name": "Self Reg One",
+            "password": "StrongReg!2026#Qx",
+        },
+    )
+    assert no_csrf.status_code == 403
+
+    # Privilege escalation via extra 'role' field rejected
+    pre_csrf = _get_pre_csrf(client)
+    privesc_reg = client.post(
+        "/api/auth/register",
+        json={
+            "username": "selfreg1",
+            "email": "selfreg1@bubt.edu.bd",
+            "display_name": "Self Reg One",
+            "password": "StrongReg!2026#Qx",
+            "role": "admin",
+        },
+        headers={"X-CSRF-Token": pre_csrf},
+    )
+    assert privesc_reg.status_code == 422
+
+    # Valid registration with requested_role='admin' STILL grants only 'user' until main admin approves
+    reg_elevated = client.post(
+        "/api/auth/register",
+        json={
+            "username": "selfreg2",
+            "email": "selfreg2@bubt.edu.bd",
+            "display_name": "Self Reg Two",
+            "password": "StrongReg!2026#Qx",
+            "requested_role": "admin",
+        },
+        headers={"X-CSRF-Token": pre_csrf},
+    )
+    assert reg_elevated.status_code == 201
+    assert reg_elevated.json()["user"]["role"] == "user"
+    assert reg_elevated.json()["approval_status"] == "pending"
+
+    # Self-registered elevated requester cannot access /dashboard before admin approval
+    login_reg2 = _login_user(client, "selfreg2", "StrongReg!2026#Qx")
+    assert login_reg2.status_code == 200
+    assert login_reg2.json()["user"]["role"] == "user"
+    assert client.get("/dashboard").status_code == 403
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": login_reg2.json()["csrf_token"]})
+
+    # Valid registration always grants only 'user' role
+    pre_csrf = _get_pre_csrf(client)
+    reg_ok = client.post(
+        "/api/auth/register",
+        json={
+            "username": "selfreg1",
+            "email": "selfreg1@bubt.edu.bd",
+            "display_name": "Self Reg One",
+            "password": "StrongReg!2026#Qx",
+        },
+        headers={"X-CSRF-Token": pre_csrf},
+    )
+    assert reg_ok.status_code == 201
+    assert reg_ok.json()["user"]["role"] == "user"
+
+    # Log in as newly registered user -> lands on /account, blocked from /dashboard
+    login_reg = _login_user(client, "selfreg1", "StrongReg!2026#Qx")
+    assert login_reg.status_code == 200
+    assert login_reg.json()["redirect_to"] == "/account"
+    user_csrf = login_reg.json()["csrf_token"]
+    assert client.get("/dashboard").status_code == 403
+
+    # Submit role upgrade request to 'analyst'
+    req_resp = client.post(
+        "/api/account/role-requests",
+        json={"requested_role": "analyst", "reason": "Assigned to SOC lab"},
+        headers={"X-CSRF-Token": user_csrf},
+    )
+    assert req_resp.status_code == 201
+    request_id = req_resp.json()["request_id"]
+
+    # Standard user cannot self-approve their own role request
+    assert (
+        client.post(
+            f"/api/admin/role-requests/{request_id}/approve",
+            headers={"X-CSRF-Token": user_csrf},
+        ).status_code
+        == 403
+    )
+
+    # Analyst also cannot approve role requests
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": user_csrf})
+    an_user, _an_email, an_pwd = seeded_users["creds"]["analyst"]
+    an_login = _login_user(client, an_user, an_pwd)
+    an_csrf = an_login.json()["csrf_token"]
+    assert (
+        client.post(
+            f"/api/admin/role-requests/{request_id}/approve",
+            headers={"X-CSRF-Token": an_csrf},
+        ).status_code
+        == 403
+    )
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": an_csrf})
+
+    # Admin logs in and approves the request
+    adm_user, _adm_email, adm_pwd = seeded_users["creds"]["admin"]
+    adm_login = _login_user(client, adm_user, adm_pwd)
+    adm_csrf = adm_login.json()["csrf_token"]
+    approve_resp = client.post(
+        f"/api/admin/role-requests/{request_id}/approve",
+        headers={"X-CSRF-Token": adm_csrf},
+    )
+    assert approve_resp.status_code == 200
+    assert approve_resp.json()["new_role"] == "analyst"
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": adm_csrf})
+
+    # Newly approved user logs in again and now has 'analyst' access
+    relogin = _login_user(client, "selfreg1", "StrongReg!2026#Qx")
+    assert relogin.status_code == 200
+    assert relogin.json()["user"]["role"] == "analyst"
+    assert relogin.json()["redirect_to"] == "/dashboard"
+    assert client.get("/api/admin/overview").status_code == 200
+    assert client.get("/api/admin/users").status_code == 403  # Still not admin
+

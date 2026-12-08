@@ -90,7 +90,46 @@ document.addEventListener("DOMContentLoaded", function () {
       tr.appendChild(createPillCell(a.is_unusual ? "UNUSUAL" : "Normal", a.is_unusual ? "warning" : "cyan"));
       actBody.appendChild(tr);
     });
+
+    const reqData = await apiFetch("/api/account/role-requests");
+    const reqBody = document.getElementById("acct-role-requests-tbody");
+    clearEl(reqBody);
+    if (reqData.requests.length === 0) {
+      const tr = document.createElement("tr");
+      const td = createCell("No role upgrade requests submitted.");
+      td.colSpan = 4;
+      tr.appendChild(td);
+      reqBody.appendChild(tr);
+    } else {
+      reqData.requests.forEach((r) => {
+        const tr = document.createElement("tr");
+        tr.appendChild(createPillCell(r.requested_role, "cyan"));
+        const stVar = r.status === "approved" ? "success" : r.status === "rejected" ? "danger" : "warning";
+        tr.appendChild(createPillCell(r.status.toUpperCase(), stVar));
+        tr.appendChild(createCell(r.reason || "-"));
+        tr.appendChild(createCell(formatUtc(r.created_at), "mono"));
+        reqBody.appendChild(tr);
+      });
+    }
   }
+
+  document.getElementById("role-request-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch("/api/account/role-requests", {
+        method: "POST",
+        body: JSON.stringify({
+          requested_role: document.getElementById("req-role-select").value,
+          reason: document.getElementById("req-role-reason").value.trim(),
+        }),
+      });
+      e.target.reset();
+      showBanner(feedback, "Access upgrade request submitted for Administrator approval.", "success");
+      await loadAccount();
+    } catch (err) {
+      showBanner(feedback, err.message, "error");
+    }
+  });
 
   document.getElementById("profile-form").addEventListener("submit", async (e) => {
     e.preventDefault();

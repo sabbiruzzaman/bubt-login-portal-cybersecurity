@@ -11,13 +11,13 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import ensure_utc, get_db, utc_now
 from app.dependencies import AuthContext, require_roles, require_roles_csrf
 from app.middleware import get_client_ip
-from app.models import LoginActivity, PendingMfaChallenge, Role, SecurityLog, User, UserSession
+from app.models import LoginActivity, PendingMfaChallenge, Role, RoleRequest, SecurityLog, User, UserSession
 from app.monitoring import (
     compute_account_security_status,
     get_suspicious_ips,
     log_security_event,
 )
-from app.schemas import AdminCreateUserRequest, AdminUpdateUserRequest
+from app.schemas import AdminCreateUserRequest, AdminUpdateUserRequest, RoleDecisionRequest
 from app.security import hash_password, validate_password_strength
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -607,3 +607,132 @@ def delete_user(
     )
     db.commit()
     return {"status": "deleted", "user_id": user_id}
+
+
+@router.get("/role-requests")
+def list_role_requests(
+    status_filter: str | None = Query(default="pending", pattern="^(pending|approved|rejected|all)$"),
+    _auth: AuthContext = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> dict:
+    stmt = (
+        select(RoleRequest)
+        .options(joinedload(RoleRequest.user))
+        .order_by(RoleRequest.created_at.desc())
+        .limit(100)
+    )
+    if status_filter and status_filter != "all":
+        stmt = stmt.where(RoleRequest.status == status_filter)
+
+    rows = db.scalars(stmt).all()
+    return {
+        "requests": [
+            {
+                "id": r.id,
+                "user_id": r.user_id,
+                "username": r.user.username if r.user else "deleted",
+                "email": r.user.email if r.user else "-",
+                "current_role": r.current_role,
+                "requested_role": r.requested_role,
+                "reason": r.reason,
+                "status": r.status,
+                "review_note": r.review_note,
+                "created_at": ensure_utc(r.created_at).isoformat(),
+                "reviewed_at": ensure_utc(r.reviewed_at).isoformat() if r.reviewed_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/role-requests/{request_id}/approve")
+def approve_role_request(
+    request_id: int,
+    request: Request,
+    payload: RoleDecisionRequest | None = None,
+    auth: AuthContext = Depends(require_roles_csrf("admin")),
+    db: Session = Depends(get_db),
+) -> dict:
+    req_row = db.scalar(
+        select(RoleRequest)
+        .options(joinedload(RoleRequest.user).joinedload(User.role))
+        .where(RoleRequest.id == request_id)
+    )
+    if not req_row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Role request not found.")
+    if req_row.status != "pending":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Role request is already processed.")
+
+    target_user = req_row.user
+    if not target_user or not target_user.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target user is inactive or missing.")
+
+    new_role = db.scalar(select(Role).where(Role.name == req_row.requested_role))
+    if not new_role:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Requested role does not exist.")
+
+    old_role = target_user.role.name if target_user.role else req_row.current_role
+    target_user.role_id = new_role.id
+    req_row.status = "approved"
+    req_row.reviewed_by = auth.user.id
+    req_row.review_note = payload.note if payload else ""
+    req_row.reviewed_at = utc_now()
+
+    # Revoke user's old sessions so elevated privileges take effect cleanly on next sign-in
+    db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == target_user.id, UserSession.is_revoked.is_(False))
+        .values(is_revoked=True)
+    )
+
+    log_security_event(
+        db,
+        event_type="ROLE_REQUEST_APPROVED",
+        severity="WARNING",
+        user_id=auth.user.id,
+        actor_username=auth.user.username,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("user-agent", "unknown"),
+        resource=f"/api/admin/role-requests/{request_id}/approve",
+        message=f"Administrator approved role upgrade for '{target_user.username}' from '{old_role}' to '{new_role.name}'.",
+        metadata={"target_user_id": target_user.id, "new_role": new_role.name},
+    )
+    db.commit()
+    return {"status": "approved", "request_id": request_id, "new_role": new_role.name}
+
+
+@router.post("/role-requests/{request_id}/reject")
+def reject_role_request(
+    request_id: int,
+    request: Request,
+    payload: RoleDecisionRequest | None = None,
+    auth: AuthContext = Depends(require_roles_csrf("admin")),
+    db: Session = Depends(get_db),
+) -> dict:
+    req_row = db.scalar(
+        select(RoleRequest).options(joinedload(RoleRequest.user)).where(RoleRequest.id == request_id)
+    )
+    if not req_row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Role request not found.")
+    if req_row.status != "pending":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Role request is already processed.")
+
+    req_row.status = "rejected"
+    req_row.reviewed_by = auth.user.id
+    req_row.review_note = payload.note if payload else ""
+    req_row.reviewed_at = utc_now()
+
+    target_name = req_row.user.username if req_row.user else str(req_row.user_id)
+    log_security_event(
+        db,
+        event_type="ROLE_REQUEST_REJECTED",
+        severity="INFO",
+        user_id=auth.user.id,
+        actor_username=auth.user.username,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("user-agent", "unknown"),
+        resource=f"/api/admin/role-requests/{request_id}/reject",
+        message=f"Administrator rejected role upgrade request ({req_row.requested_role}) for '{target_name}'.",
+    )
+    db.commit()
+    return {"status": "rejected", "request_id": request_id}

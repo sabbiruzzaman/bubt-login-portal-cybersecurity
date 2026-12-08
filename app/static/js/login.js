@@ -1,10 +1,14 @@
 "use strict";
 
 document.addEventListener("DOMContentLoaded", function () {
-  const { apiFetch, showBanner, hideBanner } = window.AegisUI;
+  const { apiFetch, showBanner, hideBanner, initPasswordToggles, updatePasswordPolicyChecklist } = window.AegisUI;
+  initPasswordToggles();
 
+  const tabLogin = document.getElementById("tab-login");
+  const tabRegister = document.getElementById("tab-register");
   const loginForm = document.getElementById("login-form");
   const mfaForm = document.getElementById("mfa-form");
+  const registerForm = document.getElementById("register-form");
   const identifierInput = document.getElementById("identifier");
   const passwordInput = document.getElementById("password");
   const rememberInput = document.getElementById("remember_me");
@@ -21,11 +25,47 @@ document.addEventListener("DOMContentLoaded", function () {
   const mfaSpinner = document.getElementById("mfa-spinner");
   const mfaBackBtn = document.getElementById("mfa-back-btn");
 
+  const regUsername = document.getElementById("reg-username");
+  const regEmail = document.getElementById("reg-email");
+  const regDisplayName = document.getElementById("reg-display-name");
+  const regRole = document.getElementById("reg-role");
+  const regPassword = document.getElementById("reg-password");
+  const regPolicyList = document.getElementById("reg-password-policy");
+  const regSubmit = document.getElementById("reg-submit");
+  const regSpinner = document.getElementById("reg-spinner");
+  const regBtnLabel = document.getElementById("reg-btn-label");
+
   const alertBox = document.getElementById("auth-alert");
   const infoBox = document.getElementById("auth-info");
+  const successBox = document.getElementById("auth-success");
   const idError = document.getElementById("identifier-error");
   const pwdError = document.getElementById("password-error");
   const totpError = document.getElementById("totp-error");
+
+  function switchAuthMode(mode) {
+    hideBanner(alertBox);
+    hideBanner(infoBox);
+    hideBanner(successBox);
+    const isRegister = mode === "register";
+    tabLogin.classList.toggle("active", !isRegister);
+    tabRegister.classList.toggle("active", isRegister);
+    tabLogin.setAttribute("aria-selected", String(!isRegister));
+    tabRegister.setAttribute("aria-selected", String(isRegister));
+    mfaForm.classList.add("hidden");
+    loginForm.classList.toggle("hidden", isRegister);
+    registerForm.classList.toggle("hidden", !isRegister);
+    if (isRegister) {
+      updatePasswordPolicyChecklist(regPassword.value, regUsername.value, regPolicyList);
+    }
+  }
+
+  tabLogin.addEventListener("click", () => switchAuthMode("login"));
+  tabRegister.addEventListener("click", () => switchAuthMode("register"));
+
+  const syncRegPolicy = () =>
+    updatePasswordPolicyChecklist(regPassword.value, regUsername.value, regPolicyList);
+  regPassword.addEventListener("input", syncRegPolicy);
+  regUsername.addEventListener("input", syncRegPolicy);
 
   function setFieldError(el, msg) {
     if (msg) {
@@ -146,7 +186,47 @@ document.addEventListener("DOMContentLoaded", function () {
     setFieldError(totpError, "");
     hideBanner(alertBox);
     hideBanner(infoBox);
+    hideBanner(successBox);
     mfaForm.classList.add("hidden");
     loginForm.classList.remove("hidden");
+  });
+
+  registerForm.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    hideBanner(alertBox);
+    hideBanner(infoBox);
+    hideBanner(successBox);
+
+    const username = regUsername.value.trim();
+    const email = regEmail.value.trim();
+    const display_name = regDisplayName.value.trim();
+    const requested_role = regRole.value;
+    const password = regPassword.value;
+
+    regSubmit.disabled = true;
+    regSpinner.classList.remove("hidden");
+    regBtnLabel.textContent = "Creating Account...";
+    try {
+      const res = await apiFetch("/api/auth/register", {
+        method: "POST",
+        skipAuthRedirect: true,
+        body: JSON.stringify({ username, email, display_name, password, requested_role }),
+      });
+      registerForm.reset();
+      syncRegPolicy();
+      switchAuthMode("login");
+      identifierInput.value = username;
+      showBanner(
+        successBox,
+        res.message || "Account created. Sign in to continue.",
+        "success"
+      );
+    } catch (err) {
+      showBanner(alertBox, err.message || "Registration failed.", "error");
+    } finally {
+      regSubmit.disabled = false;
+      regSpinner.classList.add("hidden");
+      regBtnLabel.textContent = "Create Account";
+    }
   });
 });

@@ -149,6 +149,42 @@
 
       <article class="card">
         <div class="card-header">
+          <h2 class="card-title">Request Elevated Access (Admin Approval Required)</h2>
+          <span id="acct-current-role-pill" class="pill pill-cyan">Role: {{ role }}</span>
+        </div>
+        <div class="grid-2">
+          <form id="role-request-form">
+            <div class="form-group">
+              <label class="form-label" for="req-role-select">Requested Role</label>
+              <select id="req-role-select" class="form-select">
+                <option value="analyst">analyst (Read-Only SOC Monitoring)</option>
+                <option value="admin">admin (Full Admin Dashboard)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="req-role-reason">Justification / Reason (Optional)</label>
+              <input id="req-role-reason" type="text" class="form-control" maxlength="300" placeholder="e.g. Need SOC dashboard access for security lab" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Submit Access Request</button>
+          </form>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Requested</th>
+                  <th>Status</th>
+                  <th>Reason</th>
+                  <th>Submitted</th>
+                </tr>
+              </thead>
+              <tbody id="acct-role-requests-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
           <h2 class="card-title">My Active Sessions</h2>
         </div>
         <div class="table-responsive">
@@ -193,5 +229,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/account.js?v=6"></script>
+<script src="/static/js/account.js?v=7"></script>
 {% endblock %}

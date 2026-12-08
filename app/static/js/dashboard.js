@@ -368,6 +368,70 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  async function loadRoleRequests() {
+    if (userRole !== "admin") return;
+    const tbody = document.getElementById("role-requests-tbody");
+    if (!tbody) return;
+    const data = await apiFetch("/api/admin/role-requests?status_filter=pending");
+    clearEl(tbody);
+    if (data.requests.length === 0) {
+      const tr = document.createElement("tr");
+      const td = createCell("No pending role approval requests.");
+      td.colSpan = 7;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    data.requests.forEach((r) => {
+      const tr = document.createElement("tr");
+      tr.appendChild(createCell(r.id, "mono"));
+      tr.appendChild(createCell(r.username));
+      tr.appendChild(createPillCell(r.current_role, "cyan"));
+      tr.appendChild(createPillCell(r.requested_role, "warning"));
+      tr.appendChild(createCell(r.reason || "-"));
+      tr.appendChild(createCell(formatUtc(r.created_at), "mono"));
+
+      const actTd = document.createElement("td");
+      const bar = document.createElement("div");
+      bar.className = "filter-bar";
+
+      const approveBtn = document.createElement("button");
+      approveBtn.type = "button";
+      approveBtn.className = "btn btn-primary btn-sm";
+      approveBtn.textContent = "Approve";
+      approveBtn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/api/admin/role-requests/${r.id}/approve`, { method: "POST" });
+          showBanner(feedback, `Approved ${r.requested_role} access for ${r.username}.`, "success");
+          await loadAll();
+        } catch (err) {
+          showBanner(feedback, err.message, "error");
+        }
+      });
+
+      const rejectBtn = document.createElement("button");
+      rejectBtn.type = "button";
+      rejectBtn.className = "btn btn-danger btn-sm";
+      rejectBtn.textContent = "Reject";
+      rejectBtn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/api/admin/role-requests/${r.id}/reject`, { method: "POST" });
+          showBanner(feedback, `Rejected role request for ${r.username}.`, "warning");
+          await loadAll();
+        } catch (err) {
+          showBanner(feedback, err.message, "error");
+        }
+      });
+
+      bar.appendChild(approveBtn);
+      bar.appendChild(rejectBtn);
+      actTd.appendChild(bar);
+      tr.appendChild(actTd);
+      tbody.appendChild(tr);
+    });
+  }
+
   async function loadAll() {
     try {
       await Promise.all([
@@ -378,6 +442,7 @@ document.addEventListener("DOMContentLoaded", function () {
         loadLogs(),
         loadSessions(),
         loadUsers(),
+        loadRoleRequests(),
       ]);
     } catch (err) {
       showBanner(feedback, err.message || "Failed to load dashboard telemetry.", "error");

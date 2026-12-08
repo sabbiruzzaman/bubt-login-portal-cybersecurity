@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import ensure_utc, get_db, utc_now
 from app.dependencies import AuthContext, get_current_auth, verify_session_csrf
 from app.middleware import get_client_ip
-from app.models import LoginActivity, User, UserSession
+from app.models import LoginActivity, RoleRequest, User, UserSession
 from app.monitoring import compute_account_security_status, log_security_event
-from app.schemas import ProfileUpdateRequest
+from app.schemas import ProfileUpdateRequest, RoleUpgradeRequest
 
 router = APIRouter(prefix="/api", tags=["account"])
 
@@ -213,3 +213,85 @@ def get_user_by_id_idor_guarded(
         "is_active": target.is_active,
         "mfa_enabled": target.mfa_enabled,
     }
+
+
+_ROLE_RANK = {"user": 1, "analyst": 2, "admin": 3}
+
+
+@router.get("/account/role-requests")
+def list_own_role_requests(
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    rows = db.scalars(
+        select(RoleRequest)
+        .where(RoleRequest.user_id == auth.user.id)
+        .order_by(RoleRequest.created_at.desc())
+        .limit(20)
+    ).all()
+    return {
+        "requests": [
+            {
+                "id": r.id,
+                "current_role": r.current_role,
+                "requested_role": r.requested_role,
+                "reason": r.reason,
+                "status": r.status,
+                "review_note": r.review_note,
+                "created_at": ensure_utc(r.created_at).isoformat(),
+                "reviewed_at": ensure_utc(r.reviewed_at).isoformat() if r.reviewed_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/account/role-requests", status_code=status.HTTP_201_CREATED)
+def submit_role_upgrade_request(
+    payload: RoleUpgradeRequest,
+    request: Request,
+    auth: AuthContext = Depends(verify_session_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    current_role = auth.user.role.name if auth.user.role else "user"
+    if _ROLE_RANK.get(payload.requested_role, 0) <= _ROLE_RANK.get(current_role, 1):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You already hold '{current_role}' access or higher.",
+        )
+
+    existing_pending = db.scalar(
+        select(RoleRequest).where(
+            RoleRequest.user_id == auth.user.id,
+            RoleRequest.status == "pending",
+        )
+    )
+    if existing_pending:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already have a pending access request awaiting admin approval.",
+        )
+
+    req_row = RoleRequest(
+        user_id=auth.user.id,
+        current_role=current_role,
+        requested_role=payload.requested_role,
+        reason=payload.reason,
+        status="pending",
+    )
+    db.add(req_row)
+    db.flush()
+
+    log_security_event(
+        db,
+        event_type="ROLE_REQUEST_SUBMITTED",
+        severity="INFO",
+        user_id=auth.user.id,
+        actor_username=auth.user.username,
+        ip_address=get_client_ip(request),
+        user_agent=request.headers.get("user-agent", "unknown"),
+        resource="/api/account/role-requests",
+        message=f"User '{auth.user.username}' requested role upgrade from '{current_role}' to '{payload.requested_role}'.",
+    )
+    db.commit()
+    return {"status": "pending", "request_id": req_row.id}
