@@ -60,12 +60,19 @@ class Settings:
         return self.app_env.lower() == "production"
 
 
+def _strip_quotes(value: str) -> str:
+    cleaned = value.strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+        return cleaned[1:-1].strip()
+    return cleaned
+
+
 def _validate_or_ephemeral_secrets(app_env: str) -> tuple[str, str]:
-    secret_key = os.getenv("APP_SECRET_KEY", "").strip()
-    totp_key = os.getenv("TOTP_ENCRYPTION_KEY", "").strip()
+    secret_key = _strip_quotes(os.getenv("APP_SECRET_KEY", ""))
+    totp_key = _strip_quotes(os.getenv("TOTP_ENCRYPTION_KEY", ""))
 
     is_prod = app_env.lower() == "production"
-    placeholder_markers = ("REPLACE_WITH", "CHANGE_ME", "changeme", "secret")
+    placeholder_markers = ("REPLACE_WITH", "CHANGE_ME", "changeme")
 
     if not secret_key or len(secret_key) < 32 or any(m in secret_key for m in placeholder_markers):
         if is_prod:
@@ -83,7 +90,12 @@ def _validate_or_ephemeral_secrets(app_env: str) -> tuple[str, str]:
         totp_key = Fernet.generate_key().decode("ascii")
     else:
         # Validate Fernet key format early (fail closed)
-        Fernet(totp_key.encode("ascii"))
+        try:
+            Fernet(totp_key.encode("ascii"))
+        except Exception as exc:
+            raise RuntimeError(
+                "TOTP_ENCRYPTION_KEY is not a valid 44-character URL-safe base64 Fernet key."
+            ) from exc
 
     return secret_key, totp_key
 
@@ -101,13 +113,21 @@ def get_settings() -> Settings:
     # Never enable debug or wildcard hosts in production
     debug = False if is_prod else _parse_bool(os.getenv("DEBUG"), False)
     cookie_secure = _parse_bool(os.getenv("COOKIE_SECURE"), is_prod)
-    https_redirect = _parse_bool(os.getenv("HTTPS_REDIRECT"), is_prod)
+    render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+    is_render = bool(render_host or os.getenv("RENDER"))
+    # Behind Render's TLS-terminating proxy, internal traffic is HTTP so HTTPSRedirectMiddleware loops if enabled
+    https_redirect = _parse_bool(os.getenv("HTTPS_REDIRECT"), is_prod and not is_render)
     enable_api_docs = False if is_prod else _parse_bool(os.getenv("ENABLE_API_DOCS"), False)
 
     allowed_hosts = _parse_csv(
         os.getenv("ALLOWED_HOSTS"),
         ["127.0.0.1", "localhost", "testserver"],
     )
+    if render_host:
+        for h in (render_host, "127.0.0.1", "localhost"):
+            if h not in allowed_hosts:
+                allowed_hosts.append(h)
+
     allowed_origins = _parse_csv(
         os.getenv("ALLOWED_ORIGINS"),
         [
@@ -117,6 +137,10 @@ def get_settings() -> Settings:
             "https://localhost:8443",
         ],
     )
+    if render_host:
+        render_origin = f"https://{render_host}"
+        if render_origin not in allowed_origins:
+            allowed_origins.append(render_origin)
 
     return Settings(
         app_name=os.getenv("APP_NAME", "BUBT LOGIN PORTAL").strip() or "BUBT LOGIN PORTAL",

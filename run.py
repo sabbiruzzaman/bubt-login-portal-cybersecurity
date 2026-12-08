@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import uvicorn
@@ -14,9 +15,11 @@ def main() -> None:
     cert_file = BASE_DIR / "certs" / "localhost.crt"
     key_file = BASE_DIR / "certs" / "localhost.key"
 
+    host = "0.0.0.0" if (os.getenv("RENDER") or os.getenv("RENDER_EXTERNAL_HOSTNAME")) else settings.host
+
     kwargs: dict = {
         "app": "app.main:app",
-        "host": settings.host,
+        "host": host,
         "port": settings.port,
         "server_header": False,
         "date_header": True,

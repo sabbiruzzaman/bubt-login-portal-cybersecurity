@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from datetime import datetime, timezone
+import logging
 import os
 
 from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -119,40 +121,45 @@ def init_db(target_engine: Engine | None = None) -> None:
 
 def bootstrap_admin_from_env(target_engine: Engine | None = None) -> bool:
     """Create initial admin from env vars ONLY when the users table is empty."""
+    logger = logging.getLogger("aegissoc")
     username = os.getenv("INITIAL_ADMIN_USERNAME", "").strip().lower()
     email = os.getenv("INITIAL_ADMIN_EMAIL", "").strip().lower()
     password = os.getenv("INITIAL_ADMIN_PASSWORD", "")
     display_name = os.getenv("INITIAL_ADMIN_DISPLAY_NAME", "").strip() or "System Administrator"
 
-    if not (username and email and password):
+    if not (username and email and password) or "REPLACE_WITH" in password:
         return False
 
     from app import models
     from app.security import hash_password, validate_password_strength
 
     eng = target_engine or engine
-    with Session(eng) as db:
-        user_count = db.scalar(select(func.count(models.User.id))) or 0
-        if user_count > 0:
-            return False
+    try:
+        with Session(eng) as db:
+            user_count = db.scalar(select(func.count(models.User.id))) or 0
+            if user_count > 0:
+                return False
 
-        errors = validate_password_strength(password, username=username, email=email)
-        if errors:
-            raise ValueError("INITIAL_ADMIN_PASSWORD violates password policy: " + " ".join(errors))
+            errors = validate_password_strength(password, username=username, email=email)
+            if errors:
+                logger.warning("INITIAL_ADMIN_PASSWORD rejected by policy: %s", " ".join(errors))
+                return False
 
-        admin_role = db.scalar(select(models.Role).where(models.Role.name == "admin"))
-        if not admin_role:
-            return False
+            admin_role = db.scalar(select(models.Role).where(models.Role.name == "admin"))
+            if not admin_role:
+                return False
 
-        db.add(
-            models.User(
-                username=username,
-                email=email,
-                display_name=display_name,
-                password_hash=hash_password(password),
-                role_id=admin_role.id,
-                is_active=True,
+            db.add(
+                models.User(
+                    username=username,
+                    email=email,
+                    display_name=display_name,
+                    password_hash=hash_password(password),
+                    role_id=admin_role.id,
+                    is_active=True,
+                )
             )
-        )
-        db.commit()
-        return True
+            db.commit()
+            return True
+    except IntegrityError:
+        return False
