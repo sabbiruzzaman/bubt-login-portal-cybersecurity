@@ -1,6 +1,6 @@
 # Security Testing & Penetration Test Report (`SECURITY_TEST_REPORT.md`)
 
-**Target Application:** AegisSOC Cybersecurity Web Application (`v1.0.0`)  
+**Target Application:** BUBT LOGIN PORTAL — Cyber Security Project (`v1.0.0`)  
 **Test Date:** 2026-12-08  
 **Methodology:** Automated white-box / grey-box security test suite (`tests/test_security_and_functional.py`) executed via `pytest` against FastAPI `TestClient` over HTTPS (`base_url="https://testserver"`).
 
@@ -8,7 +8,7 @@
 
 ## 1. Executive Summary
 
-All **11 security and functional test suites** passed after resolving 3 findings identified during the initial test pass. No unmitigated critical, high, or medium vulnerabilities were observed across the tested OWASP Top 10 / authentication / access-control scenarios.
+All **13 security and functional test suites** passed (`13 passed in 9.48s`) after resolving all issues identified during iterative security testing. No unmitigated critical, high, or medium vulnerabilities were observed across the tested OWASP Top 10 / authentication / access-control scenarios.
 
 ---
 
@@ -27,6 +27,8 @@ All **11 security and functional test suites** passed after resolving 3 findings
 | 9 | **MFA (TOTP) Bypass & Replay** | Accessing `/api/auth/me` after password step before TOTP verify; replaying the same 6-digit TOTP code used in `/api/auth/mfa/confirm` | **PASS (Blocked)** | Pre-MFA state returned `401` on `/api/auth/me`; replaying previously consumed TOTP step rejected (`401`); fresh next-step TOTP code succeeded (`200`) and issued authenticated session. |
 | 10 | **Weak Password Validation** | `"short1!"`, `"NoDigitsOrSymbols"`, `"password123!"`, `"MynewtesterPass!1"` (contains username) | **PASS (Blocked)** | All weak passwords rejected with `422`, and rejected passwords were NOT echoed in error responses. |
 | 11 | **Path Traversal, Open Redirect & Secret Disclosure** | `GET /static/../../.env`, `GET /static/%2e%2e/%2e%2e/app/config.py`, `/login?next=https://evil.com`, `/login?next=//evil.com/phish`, `/docs`, `/openapi.json`, scanning `security_logs` & `login_activity` for plaintext passwords | **PASS (Blocked)** | Traversal returned `404`; Open Redirect normalized to `/dashboard`; `/docs` and `/openapi.json` returned `404`; zero passwords/tokens/hashes found in logs or API responses. |
+| 12 | **Self-Registration & Admin Role Approval** | Mass-assignment `role: "admin"` on `POST /api/auth/register`; `requested_role: "admin"` signup; `user` & `analyst` attempting `POST /api/admin/role-requests/{id}/approve`; CSRF bypass | **PASS (Blocked)** | Mass-assignment rejected (`422`); elevated requests strictly assign `user` role until `admin` approves; `user`/`analyst` approval attempts returned `403`. |
+| 13 | **Password Reuse, Admin User Deletion & Log Reset** | Reusing current password on `POST /api/auth/password`; self-deletion; non-admin `DELETE /api/admin/users/{id}` & `DELETE /api/admin/monitoring/logs` | **PASS (Blocked)** | Password reuse rejected (`422`); self-deletion rejected (`400`); non-admin delete/log-clear rejected (`403`); valid admin log clear preserves `LOGS_CLEARED` `INFO` audit record. |
 
 ---
 
@@ -44,7 +46,7 @@ Command executed:
 ```powershell
 .venv\Scripts\pytest.exe -v
 ```
-Result: **11 passed in 8.46s** (100% pass rate after final code edits).
+Result: **13 passed in 9.48s** (100% pass rate after final code edits).
 
 ---
 

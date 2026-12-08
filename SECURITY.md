@@ -60,13 +60,14 @@ Configured in `app/middleware.py` and `app/main.py`:
 
 ## 4. Database Schema Security
 
-Six normalized tables with foreign-key constraints, check constraints, and indexes:
+Seven normalized tables with foreign-key constraints, check constraints, and indexes:
 - `roles`: Immutable role definitions (`admin`, `analyst`, `user`).
 - `users`: Unique indexed `username` & `email`, Argon2id `password_hash`, encrypted TOTP secrets, `failed_login_attempts >= 0` check constraint, `ON DELETE RESTRICT` role FK.
 - `user_sessions`: Indexed `session_hash` (SHA-256), `user_id` FK (`ON DELETE CASCADE`), `csrf_nonce`, revocation & expiry timestamps.
 - `pending_mfa_challenges`: Single-use short-lived pre-MFA challenges (`consumed` flag, `attempts` cap).
 - `login_activity`: Append-only audit table tracking attempts, generic failure categories, IP, User-Agent, MFA usage, and unusual-activity flags.
 - `security_logs`: Event log with severity (`INFO`/`WARNING`/`HIGH`/`CRITICAL`), redacted JSON metadata, and indexes on severity, type, IP, and timestamp. Only `admin` (with valid CSRF) can clear logs, and clearing automatically records a `LOGS_CLEARED` audit trail event.
+- `role_requests`: Stores elevated role upgrade requests (`analyst`/`admin`) from `user` accounts (`pending`/`approved`/`rejected`) requiring explicit `admin` approval with CSRF verification.
 
 ---
 
