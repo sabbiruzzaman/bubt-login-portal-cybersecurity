@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% block title %}Account Security Portal - {{ app_name }}{% endblock %}
+
+{% block body %}
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand-header">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
+      </div>
+      <div>
+        <h2 class="brand-title">{{ app_name }}</h2>
+        <p class="brand-subtitle">Cyber Security Project</p>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="user-chip">
+        <div class="user-chip-name">{{ user.display_name }} (@{{ user.username }})</div>
+        <div class="user-chip-role">Role: {{ role }}</div>
+      </div>
+      <button type="button" id="logout-btn" class="btn btn-secondary btn-sm btn-block">Sign Out</button>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 class="page-title">My Account Security</h1>
+      </div>
+      <div class="topbar-actions">
+        <span class="pill pill-cyan">Least-Privilege Account</span>
+      </div>
+    </header>
+
+    <main class="content-wrap">
+      <div id="account-feedback" class="alert hidden" role="status"></div>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Account Security Status</h2>
+            <span id="acct-mfa-pill" class="pill">-</span>
+          </div>
+          <div class="score-row">
+            <div class="score-badge" id="acct-score">-</div>
+            <div>
+              <div><strong>Personal Security Posture</strong></div>
+              <div class="kpi-sub" id="acct-meta">Loading...</div>
+            </div>
+          </div>
+          <ul id="acct-recs" class="rec-list"></ul>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Profile Settings</h2>
+          </div>
+          <form id="profile-form">
+            <div class="form-group">
+              <label class="form-label" for="prof-display">Display Name</label>
+              <input id="prof-display" type="text" class="form-control" required minlength="2" maxlength="80" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="prof-email">Email</label>
+              <input id="prof-email" type="email" class="form-control" required />
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Save Profile</button>
+          </form>
+        </article>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">TOTP Multi-Factor Authentication</h2>
+          </div>
+          <div id="acct-mfa-setup-area">
+            <button type="button" id="acct-start-mfa-btn" class="btn btn-primary btn-sm">Enable TOTP MFA</button>
+          </div>
+          <div id="acct-mfa-qr-panel" class="hidden">
+            <div class="qr-box">
+              <img id="acct-mfa-qr-img" class="qr-img" alt="TOTP QR Code" />
+              <div>
+                <p><strong>Manual Secret:</strong></p>
+                <p class="mono" id="acct-mfa-secret"></p>
+                <form id="acct-mfa-confirm-form">
+                  <div class="form-group">
+                    <label class="form-label" for="acct-mfa-code">6-Digit Verification Code</label>
+                    <input id="acct-mfa-code" type="text" class="form-control mono" maxlength="6" pattern="\d{6}" required />
+                  </div>
+                  <button type="submit" class="btn btn-primary btn-sm">Confirm &amp; Activate</button>
+                </form>
+              </div>
+            </div>
+          </div>
+          <div id="acct-mfa-disable-panel" class="hidden">
+            <form id="acct-mfa-disable-form">
+              <div class="form-group">
+                <label class="form-label" for="acct-disable-pwd">Current Password</label>
+                <div class="input-wrapper">
+                  <input id="acct-disable-pwd" type="password" class="form-control has-toggle" autocomplete="current-password" required />
+                  <button type="button" class="toggle-password-btn" data-password-toggle="acct-disable-pwd" aria-label="Show password" aria-pressed="false">
+                    <svg class="icon-eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                    <svg class="icon-eye-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="acct-disable-code">6-Digit TOTP Code</label>
+                <input id="acct-disable-code" type="text" class="form-control mono" maxlength="6" pattern="\d{6}" required />
+              </div>
+              <button type="submit" class="btn btn-danger btn-sm">Disable MFA</button>
+            </form>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Change Password</h2>
+          </div>
+          <form id="acct-password-form">
+            <div class="form-group">
+              <label class="form-label" for="acct-cur-pwd">Current Password</label>
+              <div class="input-wrapper">
+                <input id="acct-cur-pwd" type="password" class="form-control has-toggle" autocomplete="current-password" required />
+                <button type="button" class="toggle-password-btn" data-password-toggle="acct-cur-pwd" aria-label="Show password" aria-pressed="false">
+                  <svg class="icon-eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                  <svg class="icon-eye-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="acct-new-pwd">New Password (&ge;12 chars)</label>
+              <div class="input-wrapper">
+                <input id="acct-new-pwd" type="password" class="form-control has-toggle" autocomplete="new-password" minlength="12" maxlength="128" required />
+                <button type="button" class="toggle-password-btn" data-password-toggle="acct-new-pwd" aria-label="Show password" aria-pressed="false">
+                  <svg class="icon-eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                  <svg class="icon-eye-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                </button>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Update Password</button>
+          </form>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">My Active Sessions</h2>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>IP Address</th>
+                <th>User Agent</th>
+                <th>Last Seen</th>
+                <th>Expires</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="acct-sessions-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <h2 class="card-title">My Recent Login Activity</h2>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Status</th>
+                <th>IP Address</th>
+                <th>MFA</th>
+                <th>Unusual</th>
+              </tr>
+            </thead>
+            <tbody id="acct-activity-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+    </main>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/account.js?v=6"></script>
+{% endblock %}

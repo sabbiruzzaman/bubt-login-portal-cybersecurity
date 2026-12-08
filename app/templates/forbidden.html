@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}403 Access Denied - {{ app_name }}{% endblock %}
+
+{% block body %}
+<main class="auth-shell">
+  <section class="auth-card">
+    <div class="brand-header">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">403 &mdash; Access Denied</h1>
+        <p class="brand-subtitle">Role-Based Access Control Violation Logged</p>
+      </div>
+    </div>
+    <div class="alert alert-error">
+      Account <strong>@{{ username }}</strong> (role: <span class="mono">{{ role }}</span>) is not authorized to access the SOC Admin Dashboard.
+    </div>
+    <a href="/account" class="btn btn-primary btn-block">Return to My Account Portal</a>
+  </section>
+</main>
+{% endblock %}

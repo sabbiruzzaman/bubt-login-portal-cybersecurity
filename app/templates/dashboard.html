@@ -1,0 +1,491 @@
+{% extends "base.html" %}
+{% block title %}SOC Admin Dashboard - {{ app_name }}{% endblock %}
+
+{% block body %}
+<div class="app-layout" id="dashboard-root" data-role="{{ role }}">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand-header">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="M9 12l2 2 4-4" />
+        </svg>
+      </div>
+      <div>
+        <h2 class="brand-title">{{ app_name }}</h2>
+        <p class="brand-subtitle">Cyber Security Project</p>
+      </div>
+    </div>
+
+    <div class="status-beacon" aria-label="Defense Telemetry Active">
+      <span class="beacon-dot" aria-hidden="true"></span>
+      <span>DEFENSE TELEMETRY ACTIVE</span>
+    </div>
+
+    <nav class="sidebar-nav" aria-label="Dashboard sections">
+      <button type="button" class="nav-item active" data-section="overview">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span>Overview &amp; Alerts</span>
+      </button>
+      <button type="button" class="nav-item" data-section="monitoring">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        <span>Security Monitoring</span>
+      </button>
+      <button type="button" class="nav-item" data-section="sessions">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span>Active Sessions</span>
+      </button>
+      {% if role == "admin" %}
+      <button type="button" class="nav-item" data-section="users">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>User Management</span>
+      </button>
+      {% endif %}
+      <button type="button" class="nav-item" data-section="security">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>Account &amp; MFA</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="user-chip">
+        <div class="user-chip-name">{{ user.display_name }} (@{{ user.username }})</div>
+        <div class="user-chip-role">Role: {{ role }}</div>
+      </div>
+      <button type="button" id="logout-btn" class="btn btn-secondary btn-sm btn-block">Sign Out</button>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" id="mobile-menu-btn" class="btn btn-secondary btn-sm mobile-menu-btn">Menu</button>
+        <h1 class="page-title" id="section-title">Security Overview</h1>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="refresh-btn" class="btn btn-secondary btn-sm">Refresh</button>
+      </div>
+    </header>
+
+    <main class="content-wrap">
+      <div id="global-feedback" class="alert hidden" role="status"></div>
+
+      <!-- SECTION: OVERVIEW -->
+      <section id="sec-overview" class="dash-section">
+        <div class="kpi-grid">
+          <article class="kpi-card kpi-card--cyan">
+            <div class="kpi-head">
+              <div class="kpi-label">Total Users</div>
+              <span class="kpi-icon kpi-icon--cyan" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+              </span>
+            </div>
+            <div class="kpi-value" id="kpi-total-users">-</div>
+            <div class="kpi-sub" id="kpi-users-sub">-</div>
+          </article>
+          <article class="kpi-card kpi-card--blue">
+            <div class="kpi-head">
+              <div class="kpi-label">Active Sessions</div>
+              <span class="kpi-icon kpi-icon--blue" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </span>
+            </div>
+            <div class="kpi-value" id="kpi-active-sessions">-</div>
+            <div class="kpi-sub">Server-verified HttpOnly sessions</div>
+          </article>
+          <article class="kpi-card kpi-card--danger">
+            <div class="kpi-head">
+              <div class="kpi-label">Failed Logins (24h)</div>
+              <span class="kpi-icon kpi-icon--danger" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              </span>
+            </div>
+            <div class="kpi-value" id="kpi-failed-logins">-</div>
+            <div class="kpi-sub" id="kpi-failed-total">Total: -</div>
+          </article>
+          <article class="kpi-card kpi-card--success">
+            <div class="kpi-head">
+              <div class="kpi-label">Successful Logins (24h)</div>
+              <span class="kpi-icon kpi-icon--success" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+              </span>
+            </div>
+            <div class="kpi-value" id="kpi-success-logins">-</div>
+            <div class="kpi-sub" id="kpi-success-total">Total: -</div>
+          </article>
+          <article class="kpi-card kpi-card--warning">
+            <div class="kpi-head">
+              <div class="kpi-label">Security Alerts (24h)</div>
+              <span class="kpi-icon kpi-icon--warning" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              </span>
+            </div>
+            <div class="kpi-value" id="kpi-alerts">-</div>
+            <div class="kpi-sub" id="kpi-suspicious-ips">Suspicious IPs: -</div>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <h2 class="card-title">Account Security Status</h2>
+              <span id="posture-mfa-pill" class="pill">-</span>
+            </div>
+            <div class="score-row">
+              <div class="score-badge" id="posture-score">-</div>
+              <div>
+                <div><strong>Posture Score</strong></div>
+                <div class="kpi-sub" id="posture-meta">Loading status...</div>
+              </div>
+            </div>
+            <ul id="posture-recs" class="rec-list"></ul>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2 class="card-title">Active Security Alerts</h2>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Event</th>
+                    <th>IP Address</th>
+                    <th>Time</th>
+                  </tr>
+                </thead>
+                <tbody id="alerts-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Recent Login Activities</h2>
+            <div class="filter-bar">
+              <button type="button" class="btn btn-secondary btn-sm activity-filter is-active" data-filter="all">All</button>
+              <button type="button" class="btn btn-secondary btn-sm activity-filter" data-filter="failed">Failed Only</button>
+              <button type="button" class="btn btn-secondary btn-sm activity-filter" data-filter="success">Successful Only</button>
+              <button type="button" class="btn btn-secondary btn-sm activity-filter" data-filter="unusual">Unusual Only</button>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date &amp; Time (UTC)</th>
+                  <th>Username Attempted</th>
+                  <th>Status</th>
+                  <th>Reason</th>
+                  <th>IP Address</th>
+                  <th>MFA</th>
+                  <th>Unusual</th>
+                </tr>
+              </thead>
+              <tbody id="activity-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- SECTION: SECURITY MONITORING -->
+      <section id="sec-monitoring" class="dash-section hidden">
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Suspicious IP Addresses (Last 24h)</h2>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>IP Address</th>
+                  <th>Risk Level</th>
+                  <th>Risk Score</th>
+                  <th>Failed Logins</th>
+                  <th>Security Alerts</th>
+                  <th>Last Seen</th>
+                </tr>
+              </thead>
+              <tbody id="suspicious-ips-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Security Event Logs &amp; Lockout Events</h2>
+            <div class="filter-bar">
+              <select id="log-severity-filter" class="form-select" aria-label="Filter logs by severity">
+                <option value="">All Severities</option>
+                <option value="CRITICAL">CRITICAL</option>
+                <option value="HIGH">HIGH</option>
+                <option value="WARNING">WARNING</option>
+                <option value="INFO">INFO</option>
+              </select>
+              {% if role == "admin" %}
+              <button type="button" id="clear-logs-btn" class="btn btn-danger btn-sm">Clear Logs</button>
+              {% endif %}
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Timestamp (UTC)</th>
+                  <th>Severity</th>
+                  <th>Event Type</th>
+                  <th>Actor</th>
+                  <th>IP Address</th>
+                  <th>Resource</th>
+                  <th>Message</th>
+                </tr>
+              </thead>
+              <tbody id="logs-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- SECTION: ACTIVE SESSIONS -->
+      <section id="sec-sessions" class="dash-section hidden">
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Active Authenticated Sessions</h2>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>User</th>
+                  <th>Role</th>
+                  <th>IP Address</th>
+                  <th>User Agent</th>
+                  <th>MFA</th>
+                  <th>Remember Me</th>
+                  <th>Last Seen</th>
+                  <th>Expires</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="sessions-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- SECTION: USER MANAGEMENT (ADMIN ONLY) -->
+      {% if role == "admin" %}
+      <section id="sec-users" class="dash-section hidden">
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">User Management</h2>
+            <button type="button" id="open-create-user-btn" class="btn btn-primary btn-sm">+ Create User</button>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Username</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>MFA</th>
+                  <th>Failed</th>
+                  <th>Sessions</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="users-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+      {% endif %}
+
+      <!-- SECTION: ACCOUNT & MFA -->
+      <section id="sec-security" class="dash-section hidden">
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <h2 class="card-title">TOTP Multi-Factor Authentication</h2>
+              <span id="mfa-status-badge" class="pill">-</span>
+            </div>
+            <div id="mfa-setup-area">
+              <p class="kpi-sub">Protect administrative access with a 6-digit authenticator app (RFC 6238 TOTP).</p>
+              <button type="button" id="start-mfa-setup-btn" class="btn btn-primary btn-sm">Configure TOTP MFA</button>
+            </div>
+            <div id="mfa-qr-panel" class="hidden">
+              <div class="qr-box">
+                <img id="mfa-qr-img" class="qr-img" alt="TOTP QR Code" />
+                <div>
+                  <p><strong>Manual Secret:</strong></p>
+                  <p class="mono" id="mfa-manual-secret"></p>
+                  <form id="mfa-confirm-form">
+                    <div class="form-group">
+                      <label class="form-label" for="mfa-confirm-code">Enter 6-digit code to activate</label>
+                      <input id="mfa-confirm-code" type="text" class="form-control mono" maxlength="6" pattern="\d{6}" required />
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Confirm &amp; Enable MFA</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+            <div id="mfa-disable-panel" class="hidden">
+              <form id="mfa-disable-form">
+                <div class="form-group">
+                  <label class="form-label" for="disable-mfa-password">Current Password</label>
+                  <div class="input-wrapper">
+                    <input id="disable-mfa-password" type="password" class="form-control has-toggle" autocomplete="current-password" required />
+                    <button type="button" class="toggle-password-btn" data-password-toggle="disable-mfa-password" aria-label="Show password" aria-pressed="false">
+                      <svg class="icon-eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                      <svg class="icon-eye-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="disable-mfa-code">Current 6-Digit TOTP Code</label>
+                  <input id="disable-mfa-code" type="text" class="form-control mono" maxlength="6" pattern="\d{6}" required />
+                </div>
+                <button type="submit" class="btn btn-danger btn-sm">Disable MFA</button>
+              </form>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2 class="card-title">Change Password</h2>
+            </div>
+            <form id="change-password-form">
+              <div class="form-group">
+                <label class="form-label" for="current-password">Current Password</label>
+                <div class="input-wrapper">
+                  <input id="current-password" type="password" class="form-control has-toggle" autocomplete="current-password" required />
+                  <button type="button" class="toggle-password-btn" data-password-toggle="current-password" aria-label="Show password" aria-pressed="false">
+                    <svg class="icon-eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                    <svg class="icon-eye-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="new-password">New Password (&ge;12 chars, upper/lower/digit/symbol)</label>
+                <div class="input-wrapper">
+                  <input id="new-password" type="password" class="form-control has-toggle" autocomplete="new-password" minlength="12" maxlength="128" required />
+                  <button type="button" class="toggle-password-btn" data-password-toggle="new-password" aria-label="Show password" aria-pressed="false">
+                    <svg class="icon-eye-open" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                    <svg class="icon-eye-closed hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                  </button>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Update Password</button>
+            </form>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+{% if role == "admin" %}
+<div id="create-user-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="create-user-title">
+  <div class="modal-card">
+    <div class="card-header">
+      <div class="modal-brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+            <circle cx="8.5" cy="7" r="4" />
+            <path d="M20 8v6" />
+            <path d="M23 11h-6" />
+          </svg>
+        </div>
+        <div>
+          <h2 id="create-user-title" class="card-title">Provision New Identity</h2>
+          <p class="modal-subtitle">Argon2id Hashed &middot; RBAC Enforced</p>
+        </div>
+      </div>
+      <button type="button" id="close-create-user-btn" class="btn btn-secondary btn-sm">Close</button>
+    </div>
+    <div id="create-user-error" class="alert alert-error hidden"></div>
+    <form id="create-user-form" autocomplete="off">
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="new-username">Username</label>
+          <input id="new-username" type="text" class="form-control mono" autocomplete="off" placeholder="e.g. sec_analyst" required minlength="3" maxlength="50" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-email">Email</label>
+          <input id="new-email" type="email" class="form-control" autocomplete="off" placeholder="analyst@aegissoc.local" required />
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="new-display-name">Display Name</label>
+          <input id="new-display-name" type="text" class="form-control" autocomplete="off" placeholder="Full Name" required minlength="2" maxlength="80" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-role">Access Role</label>
+          <select id="new-role" class="form-select">
+            <option value="user">user (Standard Portal)</option>
+            <option value="analyst">analyst (Read-Only SOC)</option>
+            <option value="admin">admin (Full Control)</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="new-user-password">Strong Password (&ge;12 chars)</label>
+        <div class="input-wrapper">
+          <input
+            id="new-user-password"
+            type="password"
+            class="form-control has-toggle"
+            autocomplete="new-password"
+            placeholder="Enter a high-entropy password"
+            required
+            minlength="12"
+            maxlength="128"
+          />
+          <button
+            type="button"
+            class="toggle-password-btn"
+            data-password-toggle="new-user-password"
+            aria-label="Show password"
+            aria-pressed="false"
+            title="Show or hide password"
+          >
+            <svg class="icon-eye-open" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            <svg class="icon-eye-closed hidden" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+              <line x1="1" y1="1" x2="23" y2="23" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="policy-box">
+        <p class="policy-title">Password Security Policy</p>
+        <ul id="create-password-policy" class="policy-checklist">
+          <li class="policy-item" data-rule="length">12+ characters</li>
+          <li class="policy-item" data-rule="upper">Uppercase (A-Z)</li>
+          <li class="policy-item" data-rule="lower">Lowercase (a-z)</li>
+          <li class="policy-item" data-rule="digit">Number (0-9)</li>
+          <li class="policy-item" data-rule="symbol">Symbol (!@#$...)</li>
+          <li class="policy-item" data-rule="nouser">Excludes username</li>
+        </ul>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Create User Account</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/dashboard.js?v=6"></script>
+{% endblock %}
