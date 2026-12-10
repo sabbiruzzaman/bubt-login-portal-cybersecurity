@@ -10,13 +10,14 @@ __pycache__/
 *.pyo
 .pytest_cache/
 
-# Local SQLite database & TLS certs
+# Local SQLite database, logs & TLS certs
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
 certs/
+logs/
 *.pem
 *.key
 *.crt

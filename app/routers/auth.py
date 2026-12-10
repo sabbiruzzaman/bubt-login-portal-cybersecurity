@@ -22,20 +22,31 @@ from app.dependencies import (
     verify_session_csrf,
 )
 from app.middleware import get_client_ip
-from app.models import LoginActivity, PendingMfaChallenge, Role, RoleRequest, User, UserSession
+from app.models import (
+    LoginActivity,
+    PasswordResetToken,
+    PendingMfaChallenge,
+    Role,
+    RoleRequest,
+    User,
+    UserSession,
+)
 from app.monitoring import (
     compute_account_security_status,
     is_unusual_login,
     log_security_event,
 )
+from app.notifications import detect_and_notify_new_device, dispatch_email
 from app.rate_limit import rate_limiter
 from app.schemas import (
     ChangePasswordRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     MfaConfirmRequest,
     MfaDisableRequest,
     MfaVerifyRequest,
     RegisterRequest,
+    ResetPasswordRequest,
 )
 from app.security import (
     DUMMY_PASSWORD_HASH,
@@ -561,6 +572,7 @@ def login(
         }
 
     unusual, unusual_reason = is_unusual_login(db, user, ip_address)
+    new_device = detect_and_notify_new_device(db, user=user, ip_address=ip_address, user_agent=ua)
     user.last_login_at = now
     user.last_login_ip = ip_address
     csrf_token = _issue_authenticated_session(
@@ -584,6 +596,18 @@ def login(
             is_unusual=unusual,
         )
     )
+    if new_device:
+        log_security_event(
+            db,
+            event_type="NEW_DEVICE_LOGIN",
+            severity="WARNING",
+            user_id=user.id,
+            actor_username=user.username,
+            ip_address=ip_address,
+            user_agent=ua,
+            resource="/api/auth/login",
+            message=f"New device/IP login notification dispatched to {user.email}.",
+        )
     log_security_event(
         db,
         event_type="UNUSUAL_LOGIN" if unusual else "LOGIN_SUCCESS",
@@ -736,6 +760,7 @@ def verify_mfa(
     response.delete_cookie(PRE_CSRF_COOKIE_NAME, **_delete_cookie_kwargs())
 
     unusual, unusual_reason = is_unusual_login(db, user, ip_address)
+    new_device = detect_and_notify_new_device(db, user=user, ip_address=ip_address, user_agent=ua)
     user.last_login_at = now
     user.last_login_ip = ip_address
     csrf_token = _issue_authenticated_session(
@@ -759,6 +784,18 @@ def verify_mfa(
             is_unusual=unusual,
         )
     )
+    if new_device:
+        log_security_event(
+            db,
+            event_type="NEW_DEVICE_LOGIN",
+            severity="WARNING",
+            user_id=user.id,
+            actor_username=user.username,
+            ip_address=ip_address,
+            user_agent=ua,
+            resource="/api/auth/mfa/verify",
+            message=f"New device/IP MFA login notification dispatched to {user.email}.",
+        )
     log_security_event(
         db,
         event_type="UNUSUAL_LOGIN" if unusual else "LOGIN_SUCCESS",
@@ -1040,3 +1077,160 @@ def change_password(
     )
     db.commit()
     return {"status": "password_updated"}
+
+
+@router.post("/forgot-password")
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    _csrf: None = Depends(verify_pre_auth_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Issue single-use hashed password recovery token with generic anti-enumeration response."""
+    ip_address = get_client_ip(request)
+    ua = sanitize_user_agent(request.headers.get("user-agent"))
+
+    allowed, retry_after = rate_limiter.check_and_record(f"forgot:{ip_address}", 5, 60)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many password recovery requests. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    normalized_email = payload.email.lower()
+    user = db.scalar(select(User).where(func.lower(User.email) == normalized_email))
+    now = utc_now()
+
+    if user and user.is_active:
+        db.execute(
+            update(PasswordResetToken)
+            .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used.is_(False))
+            .values(used=True)
+        )
+        raw_token = generate_token(32)
+        db.add(
+            PasswordResetToken(
+                token_hash=hash_token(raw_token),
+                user_id=user.id,
+                ip_address=ip_address,
+                used=False,
+                created_at=now,
+                expires_at=now + timedelta(minutes=15),
+            )
+        )
+        log_security_event(
+            db,
+            event_type="PASSWORD_RESET_REQUESTED",
+            severity="INFO",
+            user_id=user.id,
+            actor_username=user.username,
+            ip_address=ip_address,
+            user_agent=ua,
+            resource="/api/auth/forgot-password",
+            message="Password recovery token generated and dispatched.",
+        )
+        db.commit()
+
+        base_url = str(request.base_url).rstrip("/")
+        reset_link = f"{base_url}/login?reset_token={raw_token}"
+        email_body = (
+            f"Hello {user.display_name},\n\n"
+            f"A password recovery request was received from IP {ip_address}.\n"
+            f"Use this single-use token (valid for 15 minutes): {raw_token}\n"
+            f"Or open: {reset_link}\n\n"
+            "If you did not request this, ignore this message."
+        )
+        dispatch_email(user.email, "Password Recovery Instructions", email_body)
+    else:
+        log_security_event(
+            db,
+            event_type="PASSWORD_RESET_REQUESTED",
+            severity="INFO",
+            ip_address=ip_address,
+            user_agent=ua,
+            resource="/api/auth/forgot-password",
+            message="Password recovery requested for unrecognized or inactive email.",
+        )
+        db.commit()
+
+    return {
+        "status": "ok",
+        "message": "If an active account matches that email, password recovery instructions have been sent.",
+    }
+
+
+@router.post("/reset-password")
+def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    _csrf: None = Depends(verify_pre_auth_csrf),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Verify single-use recovery token, enforce password policy, and revoke active sessions."""
+    ip_address = get_client_ip(request)
+    ua = sanitize_user_agent(request.headers.get("user-agent"))
+
+    allowed, retry_after = rate_limiter.check_and_record(f"reset:{ip_address}", 8, 60)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many reset attempts. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    token_row = db.scalar(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(payload.token))
+    )
+    now = utc_now()
+    if not token_row or token_row.used:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired recovery token.")
+
+    expires_at = ensure_utc(token_row.expires_at)
+    if not expires_at or now >= expires_at:
+        token_row.used = True
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired recovery token.")
+
+    user = db.scalar(select(User).where(User.id == token_row.user_id))
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired recovery token.")
+
+    if verify_password(user.password_hash, payload.new_password):
+        raise HTTPException(
+            status_code=422,
+            detail="New password must be different from your current password.",
+        )
+
+    strength_errors = validate_password_strength(
+        payload.new_password,
+        username=user.username,
+        email=user.email,
+    )
+    if strength_errors:
+        raise HTTPException(status_code=422, detail=" ".join(strength_errors))
+
+    token_row.used = True
+    user.password_hash = hash_password(payload.new_password)
+    user.password_changed_at = now
+    user.failed_login_attempts = 0
+    user.locked_until = None
+
+    db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user.id, UserSession.is_revoked.is_(False))
+        .values(is_revoked=True)
+    )
+    log_security_event(
+        db,
+        event_type="PASSWORD_RESET_COMPLETED",
+        severity="WARNING",
+        user_id=user.id,
+        actor_username=user.username,
+        ip_address=ip_address,
+        user_agent=ua,
+        resource="/api/auth/reset-password",
+        message="Password recovered using single-use token; all prior sessions revoked.",
+    )
+    db.commit()
+    return {"status": "password_reset", "message": "Password has been reset. You may now sign in."}

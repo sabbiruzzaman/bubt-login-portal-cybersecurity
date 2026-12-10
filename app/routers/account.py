@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import ensure_utc, get_db, utc_now
 from app.dependencies import AuthContext, get_current_auth, verify_session_csrf
 from app.middleware import get_client_ip
-from app.models import LoginActivity, RoleRequest, User, UserSession
+from app.models import LoginActivity, RoleRequest, SecurityNotification, User, UserSession
 from app.monitoring import compute_account_security_status, log_security_event
 from app.schemas import ProfileUpdateRequest, RoleUpgradeRequest
 
@@ -295,3 +295,31 @@ def submit_role_upgrade_request(
     )
     db.commit()
     return {"status": "pending", "request_id": req_row.id}
+
+
+@router.get("/account/notifications")
+def list_own_notifications(
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> dict:
+    rows = db.scalars(
+        select(SecurityNotification)
+        .where(SecurityNotification.user_id == auth.user.id)
+        .order_by(SecurityNotification.created_at.desc())
+        .limit(20)
+    ).all()
+    return {
+        "notifications": [
+            {
+                "id": n.id,
+                "channel": n.channel,
+                "subject": n.subject,
+                "message": n.message,
+                "ip_address": n.ip_address,
+                "device_info": n.device_info,
+                "dispatched_via": n.dispatched_via,
+                "created_at": ensure_utc(n.created_at).isoformat(),
+            }
+            for n in rows
+        ]
+    }

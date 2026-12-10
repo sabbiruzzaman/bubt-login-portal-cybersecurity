@@ -42,18 +42,31 @@ document.addEventListener("DOMContentLoaded", function () {
   const pwdError = document.getElementById("password-error");
   const totpError = document.getElementById("totp-error");
 
+  const forgotForm = document.getElementById("forgot-form");
+  const resetForm = document.getElementById("reset-form");
+  const forgotEmailInput = document.getElementById("forgot-email");
+  const resetTokenInput = document.getElementById("reset-token-input");
+  const resetNewPwdInput = document.getElementById("reset-new-password");
+
   function switchAuthMode(mode) {
     hideBanner(alertBox);
     hideBanner(infoBox);
     hideBanner(successBox);
     const isRegister = mode === "register";
-    tabLogin.classList.toggle("active", !isRegister);
+    const isForgot = mode === "forgot";
+    const isReset = mode === "reset";
+    const isLogin = mode === "login";
+
+    tabLogin.classList.toggle("active", isLogin || isForgot || isReset);
     tabRegister.classList.toggle("active", isRegister);
     tabLogin.setAttribute("aria-selected", String(!isRegister));
     tabRegister.setAttribute("aria-selected", String(isRegister));
+
     mfaForm.classList.add("hidden");
-    loginForm.classList.toggle("hidden", isRegister);
+    loginForm.classList.toggle("hidden", !isLogin);
     registerForm.classList.toggle("hidden", !isRegister);
+    forgotForm.classList.toggle("hidden", !isForgot);
+    resetForm.classList.toggle("hidden", !isReset);
     if (isRegister) {
       updatePasswordPolicyChecklist(regPassword.value, regUsername.value, regPolicyList);
     }
@@ -61,6 +74,16 @@ document.addEventListener("DOMContentLoaded", function () {
 
   tabLogin.addEventListener("click", () => switchAuthMode("login"));
   tabRegister.addEventListener("click", () => switchAuthMode("register"));
+  document.getElementById("open-forgot-btn").addEventListener("click", () => switchAuthMode("forgot"));
+  document.getElementById("forgot-back-btn").addEventListener("click", () => switchAuthMode("login"));
+  document.getElementById("open-reset-btn").addEventListener("click", () => switchAuthMode("reset"));
+  document.getElementById("reset-back-btn").addEventListener("click", () => switchAuthMode("login"));
+
+  const urlResetToken = new URLSearchParams(window.location.search).get("reset_token");
+  if (urlResetToken) {
+    resetTokenInput.value = urlResetToken.trim();
+    switchAuthMode("reset");
+  }
 
   const syncRegPolicy = () =>
     updatePasswordPolicyChecklist(regPassword.value, regUsername.value, regPolicyList);
@@ -227,6 +250,51 @@ document.addEventListener("DOMContentLoaded", function () {
       regSubmit.disabled = false;
       regSpinner.classList.add("hidden");
       regBtnLabel.textContent = "Create Account";
+    }
+  });
+
+  forgotForm.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    hideBanner(alertBox);
+    hideBanner(infoBox);
+    hideBanner(successBox);
+    const email = forgotEmailInput.value.trim();
+    if (!email) {
+      showBanner(alertBox, "Please enter your registered email address.", "error");
+      return;
+    }
+    try {
+      const res = await apiFetch("/api/auth/forgot-password", {
+        method: "POST",
+        skipAuthRedirect: true,
+        body: JSON.stringify({ email }),
+      });
+      forgotForm.reset();
+      switchAuthMode("reset");
+      showBanner(infoBox, res.message || "Recovery instructions dispatched.", "info");
+    } catch (err) {
+      showBanner(alertBox, err.message || "Recovery request failed.", "error");
+    }
+  });
+
+  resetForm.addEventListener("submit", async function (e) {
+    e.preventDefault();
+    hideBanner(alertBox);
+    hideBanner(infoBox);
+    hideBanner(successBox);
+    const token = resetTokenInput.value.trim();
+    const new_password = resetNewPwdInput.value;
+    try {
+      const res = await apiFetch("/api/auth/reset-password", {
+        method: "POST",
+        skipAuthRedirect: true,
+        body: JSON.stringify({ token, new_password }),
+      });
+      resetForm.reset();
+      switchAuthMode("login");
+      showBanner(successBox, res.message || "Password reset complete. Sign in now.", "success");
+    } catch (err) {
+      showBanner(alertBox, err.message || "Could not reset password.", "error");
     }
   });
 });

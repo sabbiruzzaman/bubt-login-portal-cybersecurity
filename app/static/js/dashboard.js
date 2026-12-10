@@ -31,6 +31,9 @@ document.addEventListener("DOMContentLoaded", function () {
   };
 
   let currentActivityFilter = "all";
+  let activitySearch = "";
+  let logsSearch = "";
+  let usersSearch = "";
   let activityPage = 1;
   let logsPage = 1;
   const PAGE_SIZE = 10;
@@ -152,6 +155,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (currentActivityFilter === "failed") url += "&success=false";
     if (currentActivityFilter === "success") url += "&success=true";
     if (currentActivityFilter === "unusual") url += "&unusual_only=true";
+    if (activitySearch) url += `&search=${encodeURIComponent(activitySearch)}`;
 
     const data = await apiFetch(url);
     if (data.pagination) {
@@ -214,6 +218,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const sev = document.getElementById("log-severity-filter").value;
     let url = `/api/admin/monitoring/logs?page=${logsPage}&page_size=${PAGE_SIZE}`;
     if (sev) url += `&severity=${encodeURIComponent(sev)}`;
+    if (logsSearch) url += `&search=${encodeURIComponent(logsSearch)}`;
     const data = await apiFetch(url);
     if (data.pagination) {
       logsPage = data.pagination.page;
@@ -284,9 +289,20 @@ document.addEventListener("DOMContentLoaded", function () {
 
   async function loadUsers() {
     if (userRole !== "admin") return;
-    const data = await apiFetch("/api/admin/users");
+    const url = usersSearch
+      ? `/api/admin/users?search=${encodeURIComponent(usersSearch)}`
+      : "/api/admin/users";
+    const data = await apiFetch(url);
     const tbody = document.getElementById("users-tbody");
     clearEl(tbody);
+    if (data.users.length === 0) {
+      const tr = document.createElement("tr");
+      const td = createCell("No matching users found.");
+      td.colSpan = 9;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
 
     data.users.forEach((u) => {
       const tr = document.createElement("tr");
@@ -518,6 +534,43 @@ document.addEventListener("DOMContentLoaded", function () {
     logsPage += 1;
     await loadLogs();
   });
+  let searchTimer = null;
+  function bindDebouncedSearch(inputId, setter, loader) {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    el.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        setter(el.value.trim());
+        loader();
+      }, 220);
+    });
+  }
+
+  bindDebouncedSearch(
+    "activity-search-input",
+    (val) => {
+      activitySearch = val;
+      activityPage = 1;
+    },
+    loadActivities
+  );
+  bindDebouncedSearch(
+    "logs-search-input",
+    (val) => {
+      logsSearch = val;
+      logsPage = 1;
+    },
+    loadLogs
+  );
+  bindDebouncedSearch(
+    "users-search-input",
+    (val) => {
+      usersSearch = val;
+    },
+    loadUsers
+  );
+
   document.getElementById("refresh-btn").addEventListener("click", () => {
     window.location.reload();
   });

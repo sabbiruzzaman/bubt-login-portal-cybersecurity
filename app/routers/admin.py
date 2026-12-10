@@ -11,16 +11,29 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import ensure_utc, get_db, utc_now
 from app.dependencies import AuthContext, require_roles, require_roles_csrf
 from app.middleware import get_client_ip
-from app.models import LoginActivity, PendingMfaChallenge, Role, RoleRequest, SecurityLog, User, UserSession
+from app.models import (
+    LoginActivity,
+    PendingMfaChallenge,
+    Role,
+    RoleRequest,
+    SecurityLog,
+    SecurityNotification,
+    User,
+    UserSession,
+)
 from app.monitoring import (
     compute_account_security_status,
     get_suspicious_ips,
     log_security_event,
 )
 from app.schemas import AdminCreateUserRequest, AdminUpdateUserRequest, RoleDecisionRequest
-from app.security import hash_password, validate_password_strength
+from app.security import detect_suspicious_input, hash_password, validate_password_strength
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 @router.get("/overview")
@@ -113,12 +126,14 @@ def get_dashboard_overview(
 
 @router.get("/monitoring/activity")
 def get_login_activity(
+    request: Request,
     success: bool | None = Query(default=None),
     unusual_only: bool = Query(default=False),
+    search: str | None = Query(default=None, max_length=100),
     page: int = Query(default=1, ge=1, le=10000),
     page_size: int = Query(default=10, ge=1, le=100),
     limit: int | None = Query(default=None, ge=1, le=200),
-    _auth: AuthContext = Depends(require_roles("admin", "analyst")),
+    auth: AuthContext = Depends(require_roles("admin", "analyst")),
     db: Session = Depends(get_db),
 ) -> dict:
     effective_size = limit if limit is not None else page_size
@@ -127,6 +142,29 @@ def get_login_activity(
         filters.append(LoginActivity.success.is_(success))
     if unusual_only:
         filters.append(LoginActivity.is_unusual.is_(True))
+    if search and search.strip():
+        q = search.strip()
+        if detect_suspicious_input(q):
+            log_security_event(
+                db,
+                event_type="SUSPICIOUS_INPUT",
+                severity="HIGH",
+                user_id=auth.user.id,
+                actor_username=auth.user.username,
+                ip_address=get_client_ip(request),
+                user_agent=request.headers.get("user-agent", "unknown"),
+                resource="/api/admin/monitoring/activity",
+                message="Suspicious payload detected in activity search query.",
+            )
+            db.commit()
+        pattern = f"%{_escape_like(q)}%"
+        filters.append(
+            or_(
+                LoginActivity.username_attempted.ilike(pattern, escape="\\"),
+                LoginActivity.ip_address.ilike(pattern, escape="\\"),
+                LoginActivity.failure_reason.ilike(pattern, escape="\\"),
+            )
+        )
 
     count_stmt = select(func.count(LoginActivity.id))
     stmt = select(LoginActivity)
@@ -169,12 +207,14 @@ def get_login_activity(
 
 @router.get("/monitoring/logs")
 def get_security_logs(
+    request: Request,
     severity: str | None = Query(default=None, pattern="^(INFO|WARNING|HIGH|CRITICAL)$"),
     event_type: str | None = Query(default=None, max_length=64),
+    search: str | None = Query(default=None, max_length=100),
     page: int = Query(default=1, ge=1, le=10000),
     page_size: int = Query(default=10, ge=1, le=100),
     limit: int | None = Query(default=None, ge=1, le=200),
-    _auth: AuthContext = Depends(require_roles("admin", "analyst")),
+    auth: AuthContext = Depends(require_roles("admin", "analyst")),
     db: Session = Depends(get_db),
 ) -> dict:
     effective_size = limit if limit is not None else page_size
@@ -183,6 +223,31 @@ def get_security_logs(
         filters.append(SecurityLog.severity == severity)
     if event_type:
         filters.append(SecurityLog.event_type == event_type)
+    if search and search.strip():
+        q = search.strip()
+        if detect_suspicious_input(q):
+            log_security_event(
+                db,
+                event_type="SUSPICIOUS_INPUT",
+                severity="HIGH",
+                user_id=auth.user.id,
+                actor_username=auth.user.username,
+                ip_address=get_client_ip(request),
+                user_agent=request.headers.get("user-agent", "unknown"),
+                resource="/api/admin/monitoring/logs",
+                message="Suspicious payload detected in security log search query.",
+            )
+            db.commit()
+        pattern = f"%{_escape_like(q)}%"
+        filters.append(
+            or_(
+                SecurityLog.event_type.ilike(pattern, escape="\\"),
+                SecurityLog.actor_username.ilike(pattern, escape="\\"),
+                SecurityLog.ip_address.ilike(pattern, escape="\\"),
+                SecurityLog.resource.ilike(pattern, escape="\\"),
+                SecurityLog.message.ilike(pattern, escape="\\"),
+            )
+        )
 
     count_stmt = select(func.count(SecurityLog.id))
     stmt = select(SecurityLog)
@@ -362,11 +427,37 @@ def admin_revoke_session(
 
 @router.get("/users")
 def list_users(
+    request: Request,
+    search: str | None = Query(default=None, max_length=100),
     auth: AuthContext = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ) -> dict:
     now = utc_now()
-    users = db.scalars(select(User).options(joinedload(User.role)).order_by(User.id.asc())).all()
+    stmt = select(User).options(joinedload(User.role)).order_by(User.id.asc())
+    if search and search.strip():
+        q = search.strip()
+        if detect_suspicious_input(q):
+            log_security_event(
+                db,
+                event_type="SUSPICIOUS_INPUT",
+                severity="HIGH",
+                user_id=auth.user.id,
+                actor_username=auth.user.username,
+                ip_address=get_client_ip(request),
+                user_agent=request.headers.get("user-agent", "unknown"),
+                resource="/api/admin/users",
+                message="Suspicious payload detected in user search query.",
+            )
+            db.commit()
+        pattern = f"%{_escape_like(q)}%"
+        stmt = stmt.where(
+            or_(
+                User.username.ilike(pattern, escape="\\"),
+                User.email.ilike(pattern, escape="\\"),
+                User.display_name.ilike(pattern, escape="\\"),
+            )
+        )
+    users = db.scalars(stmt).all()
 
     session_counts_rows = db.execute(
         select(UserSession.user_id, func.count(UserSession.id))

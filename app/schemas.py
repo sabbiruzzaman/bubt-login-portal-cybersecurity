@@ -151,3 +151,12 @@ class RoleDecisionRequest(StrictModel):
         if "<" in v or ">" in v or any(ord(c) < 32 for c in v):
             raise ValueError("Review note contains disallowed characters.")
         return v
+
+
+class ForgotPasswordRequest(StrictModel):
+    email: SafeEmailStr
+
+
+class ResetPasswordRequest(StrictModel):
+    token: str = Field(..., min_length=20, max_length=200)
+    new_password: str = Field(..., min_length=12, max_length=128)

@@ -165,6 +165,13 @@
           <div class="card-header">
             <h2 class="card-title">Recent Login Activities</h2>
             <div class="filter-bar">
+              <input
+                type="search"
+                id="activity-search-input"
+                class="search-input"
+                placeholder="Search username, IP, reason..."
+                aria-label="Search login activities"
+              />
               <button type="button" class="btn btn-secondary btn-sm activity-filter is-active" data-filter="all">All</button>
               <button type="button" class="btn btn-secondary btn-sm activity-filter" data-filter="failed">Failed Only</button>
               <button type="button" class="btn btn-secondary btn-sm activity-filter" data-filter="success">Successful Only</button>
@@ -225,6 +232,13 @@
           <div class="card-header">
             <h2 class="card-title">Security Event Logs &amp; Lockout Events</h2>
             <div class="filter-bar">
+              <input
+                type="search"
+                id="logs-search-input"
+                class="search-input"
+                placeholder="Search event, actor, IP, message..."
+                aria-label="Search security logs"
+              />
               <select id="log-severity-filter" class="form-select" aria-label="Filter logs by severity">
                 <option value="">All Severities</option>
                 <option value="CRITICAL">CRITICAL</option>
@@ -298,7 +312,16 @@
         <article class="card">
           <div class="card-header">
             <h2 class="card-title">User Management</h2>
-            <button type="button" id="open-create-user-btn" class="btn btn-primary btn-sm">+ Create User</button>
+            <div class="filter-bar">
+              <input
+                type="search"
+                id="users-search-input"
+                class="search-input"
+                placeholder="Search username, email, name..."
+                aria-label="Search users"
+              />
+              <button type="button" id="open-create-user-btn" class="btn btn-primary btn-sm">+ Create User</button>
+            </div>
           </div>
           <div class="table-responsive">
             <table class="data-table">
@@ -525,5 +548,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/dashboard.js?v=9"></script>
+<script src="/static/js/dashboard.js?v=11"></script>
 {% endblock %}

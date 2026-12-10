@@ -91,6 +91,27 @@ document.addEventListener("DOMContentLoaded", function () {
       actBody.appendChild(tr);
     });
 
+    const notifData = await apiFetch("/api/account/notifications");
+    const notifBody = document.getElementById("acct-notifications-tbody");
+    clearEl(notifBody);
+    if (notifData.notifications.length === 0) {
+      const tr = document.createElement("tr");
+      const td = createCell("No new device alerts recorded.");
+      td.colSpan = 5;
+      tr.appendChild(td);
+      notifBody.appendChild(tr);
+    } else {
+      notifData.notifications.forEach((n) => {
+        const tr = document.createElement("tr");
+        tr.appendChild(createCell(formatUtc(n.created_at), "mono"));
+        tr.appendChild(createPillCell(`${n.channel.toUpperCase()} (${n.dispatched_via})`, "warning"));
+        tr.appendChild(createCell(n.message));
+        tr.appendChild(createCell(n.ip_address, "mono"));
+        tr.appendChild(createUserAgentCell(n.device_info));
+        notifBody.appendChild(tr);
+      });
+    }
+
     const reqData = await apiFetch("/api/account/role-requests");
     const reqBody = document.getElementById("acct-role-requests-tbody");
     clearEl(reqBody);

@@ -1,14 +1,14 @@
 # Security Testing & Penetration Test Report (`SECURITY_TEST_REPORT.md`)
 
 **Target Application:** Secure Login & Admin Dashboard — Cyber Security Project (`v1.0.0`)  
-**Test Date:** 2026-12-08  
+**Test Date:** 2026-12-10  
 **Methodology:** Automated white-box / grey-box security test suite (`tests/test_security_and_functional.py`) executed via `pytest` against FastAPI `TestClient` over HTTPS (`base_url="https://testserver"`).
 
 ---
 
 ## 1. Executive Summary
 
-All **13 security and functional test suites** passed (`13 passed in 9.48s`) after resolving all issues identified during iterative security testing. No unmitigated critical, high, or medium vulnerabilities were observed across the tested OWASP Top 10 / authentication / access-control scenarios.
+All **14 security and functional test suites** passed (`14 passed`) after resolving all issues identified during iterative security testing. No unmitigated critical, high, or medium vulnerabilities were observed across the tested OWASP Top 10 / authentication / access-control / recovery / notification scenarios.
 
 ---
 
@@ -29,6 +29,7 @@ All **13 security and functional test suites** passed (`13 passed in 9.48s`) aft
 | 11 | **Path Traversal, Open Redirect & Secret Disclosure** | `GET /static/../../.env`, `GET /static/%2e%2e/%2e%2e/app/config.py`, `/login?next=https://evil.com`, `/login?next=//evil.com/phish`, `/docs`, `/openapi.json`, scanning `security_logs` & `login_activity` for plaintext passwords | **PASS (Blocked)** | Traversal returned `404`; Open Redirect normalized to `/dashboard`; `/docs` and `/openapi.json` returned `404`; zero passwords/tokens/hashes found in logs or API responses. |
 | 12 | **Self-Registration & Admin Role Approval** | Mass-assignment `role: "admin"` on `POST /api/auth/register`; `requested_role: "admin"` signup; `user` & `analyst` attempting `POST /api/admin/role-requests/{id}/approve`; CSRF bypass | **PASS (Blocked)** | Mass-assignment rejected (`422`); elevated requests strictly assign `user` role until `admin` approves; `user`/`analyst` approval attempts returned `403`. |
 | 13 | **Password Reuse, Admin User Deletion & Log Reset** | Reusing current password on `POST /api/auth/password`; self-deletion; non-admin `DELETE /api/admin/users/{id}` & `DELETE /api/admin/monitoring/logs` | **PASS (Blocked)** | Password reuse rejected (`422`); self-deletion rejected (`400`); non-admin delete/log-clear rejected (`403`); valid admin log clear preserves `LOGS_CLEARED` `INFO` audit record. |
+| 14 | **Search, Password Recovery & New Device Alerts** | New-device login vs repeat known-device login; `/api/auth/forgot-password` anti-enumeration; single-use `/api/auth/reset-password` policy & replay; parameterized search + `' OR '1'='1` on users, activity & logs | **PASS (Verified)** | New-device alert recorded once per unrecognized device; identical `200` anti-enumeration response; reset token invalidates after first use & revokes sessions; SQLi search safely returns empty matches (`200`). |
 
 ---
 
@@ -46,12 +47,12 @@ Command executed:
 ```powershell
 .venv\Scripts\pytest.exe -v
 ```
-Result: **13 passed in 9.48s** (100% pass rate after final code edits).
+Result: **14 passed** (100% pass rate after final code edits).
 
 ---
 
 ## 5. Scope & Remaining Limitations
 
 - Tests were executed using FastAPI's in-process `TestClient` against an isolated SQLite database rather than an external network scanner (e.g., OWASP ZAP / Burp Suite Active Scan).
-- Browser-rendered CSS/JS interactions were verified via static inspection, strict CSP enforcement, and HTML/API assertions; live browser testing should still be performed when running `run.py` locally.
+- Browser-rendered UI flows (`/login`, `/dashboard`, `/account`) and responsive screenshots were additionally verified live against the running server using headless Microsoft Edge via CDP.
 - See `SECURITY.md` Section 5 for architectural limitations (in-memory rate limiter scaling, reverse-proxy IP forwarding, and SQLite vs. PostgreSQL production recommendations).

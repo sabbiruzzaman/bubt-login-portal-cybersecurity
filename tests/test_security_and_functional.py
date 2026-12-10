@@ -705,3 +705,156 @@ def test_public_registration_and_admin_role_approval_flow(client: TestClient, se
     assert client.get("/api/admin/overview").status_code == 200
     assert client.get("/api/admin/users").status_code == 403  # Still not admin
 
+
+def test_admin_search_password_recovery_and_new_device_notification(
+    client: TestClient,
+    seeded_users,
+    monkeypatch,
+):
+    sent_emails: list[dict[str, str]] = []
+
+    def fake_dispatch_email(to_email: str, subject: str, body: str) -> str:
+        sent_emails.append({"to": to_email, "subject": subject, "body": body})
+        return "mock_outbox"
+
+    monkeypatch.setattr("app.routers.auth.dispatch_email", fake_dispatch_email)
+    monkeypatch.setattr("app.notifications.dispatch_email", fake_dispatch_email)
+
+    u_name, u_email, u_pwd = seeded_users["creds"]["user"]
+
+    # 1. First login from Device A sets baseline (no new-device alert yet)
+    csrf_a1 = _get_pre_csrf(client)
+    login_a1 = client.post(
+        "/api/auth/login",
+        json={"identifier": u_name, "password": u_pwd, "remember_me": False},
+        headers={"X-CSRF-Token": csrf_a1, "User-Agent": "Mozilla/5.0 DeviceA"},
+    )
+    assert login_a1.status_code == 200
+    notif_resp1 = client.get("/api/account/notifications")
+    assert notif_resp1.status_code == 200
+    assert notif_resp1.json()["notifications"] == []
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": login_a1.json()["csrf_token"]})
+
+    # 2. Login from Device B triggers New Device Login Notification
+    csrf_b1 = _get_pre_csrf(client)
+    login_b1 = client.post(
+        "/api/auth/login",
+        json={"identifier": u_name, "password": u_pwd, "remember_me": False},
+        headers={"X-CSRF-Token": csrf_b1, "User-Agent": "Mozilla/5.0 DeviceB"},
+    )
+    assert login_b1.status_code == 200
+    notif_resp2 = client.get("/api/account/notifications")
+    assert notif_resp2.status_code == 200
+    notifs2 = notif_resp2.json()["notifications"]
+    assert len(notifs2) == 1
+    assert "New Device" in notifs2[0]["subject"]
+    assert "DeviceB" in notifs2[0]["device_info"]
+    assert any("New Device" in m["subject"] and m["to"] == u_email for m in sent_emails)
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": login_b1.json()["csrf_token"]})
+
+    # 3. Repeating login from known Device B does not send duplicate alert
+    csrf_b2 = _get_pre_csrf(client)
+    login_b2 = client.post(
+        "/api/auth/login",
+        json={"identifier": u_name, "password": u_pwd, "remember_me": False},
+        headers={"X-CSRF-Token": csrf_b2, "User-Agent": "Mozilla/5.0 DeviceB"},
+    )
+    assert login_b2.status_code == 200
+    assert len(client.get("/api/account/notifications").json()["notifications"]) == 1
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": login_b2.json()["csrf_token"]})
+
+    # 4. Password recovery: anti-enumeration on unknown email
+    csrf_fg1 = _get_pre_csrf(client)
+    fg_unknown = client.post(
+        "/api/auth/forgot-password",
+        json={"email": "nonexistent_student@bubt.edu.bd"},
+        headers={"X-CSRF-Token": csrf_fg1},
+    )
+    assert fg_unknown.status_code == 200
+    assert "reset_token" not in fg_unknown.text
+    count_before_known = len(sent_emails)
+
+    # Known email receives recovery token link
+    csrf_fg2 = _get_pre_csrf(client)
+    fg_known = client.post(
+        "/api/auth/forgot-password",
+        json={"email": u_email},
+        headers={"X-CSRF-Token": csrf_fg2},
+    )
+    assert fg_known.status_code == 200
+    assert fg_known.json()["message"] == fg_unknown.json()["message"]
+    assert len(sent_emails) == count_before_known + 1
+    reset_body = sent_emails[-1]["body"]
+    match = re.search(r"reset_token=([A-Za-z0-9_-]+)", reset_body)
+    assert match is not None
+    reset_token = match.group(1)
+
+    # Weak password or same password is rejected
+    csrf_rs1 = _get_pre_csrf(client)
+    assert (
+        client.post(
+            "/api/auth/reset-password",
+            json={"token": reset_token, "new_password": "short"},
+            headers={"X-CSRF-Token": csrf_rs1},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/auth/reset-password",
+            json={"token": reset_token, "new_password": u_pwd},
+            headers={"X-CSRF-Token": csrf_rs1},
+        ).status_code
+        == 422
+    )
+
+    # Valid reset succeeds, invalidates token reuse, and updates credentials
+    new_pwd = "Recovered!2026#Strong"
+    csrf_rs2 = _get_pre_csrf(client)
+    rs_ok = client.post(
+        "/api/auth/reset-password",
+        json={"token": reset_token, "new_password": new_pwd},
+        headers={"X-CSRF-Token": csrf_rs2},
+    )
+    assert rs_ok.status_code == 200
+    assert rs_ok.json()["status"] == "password_reset"
+
+    # Single-use token cannot be replayed
+    csrf_rs3 = _get_pre_csrf(client)
+    assert (
+        client.post(
+            "/api/auth/reset-password",
+            json={"token": reset_token, "new_password": "Another!2026#Password"},
+            headers={"X-CSRF-Token": csrf_rs3},
+        ).status_code
+        == 400
+    )
+
+    # Old password fails, new password succeeds
+    assert _login_user(client, u_name, u_pwd).status_code == 401
+    relogin_new = _login_user(client, u_name, new_pwd)
+    assert relogin_new.status_code == 200
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": relogin_new.json()["csrf_token"]})
+
+    # 5. Admin Dashboard Search (Users, Activity, Logs + SQLi safety)
+    adm_user, _adm_email, adm_pwd = seeded_users["creds"]["admin"]
+    adm_login = _login_user(client, adm_user, adm_pwd)
+    assert adm_login.status_code == 200
+
+    users_search = client.get(f"/api/admin/users?search={u_name}")
+    assert users_search.status_code == 200
+    assert any(u["username"] == u_name for u in users_search.json()["users"])
+
+    sqli_search = client.get("/api/admin/users", params={"search": "' OR '1'='1"})
+    assert sqli_search.status_code == 200
+    assert sqli_search.json()["users"] == []
+
+    act_search = client.get("/api/admin/monitoring/activity", params={"search": u_name})
+    assert act_search.status_code == 200
+    assert len(act_search.json()["activities"]) >= 1
+
+    logs_search = client.get("/api/admin/monitoring/logs", params={"search": "NEW_DEVICE_LOGIN"})
+    assert logs_search.status_code == 200
+    assert any(log["event_type"] == "NEW_DEVICE_LOGIN" for log in logs_search.json()["logs"])
+
+

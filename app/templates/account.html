@@ -206,6 +206,26 @@
 
       <article class="card">
         <div class="card-header">
+          <h2 class="card-title">Security Notifications (New Device Alerts)</h2>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Channel</th>
+                <th>Alert</th>
+                <th>IP Address</th>
+                <th>Device</th>
+              </tr>
+            </thead>
+            <tbody id="acct-notifications-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
           <h2 class="card-title">My Recent Login Activity</h2>
         </div>
         <div class="table-responsive">
@@ -229,5 +249,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/account.js?v=7"></script>
+<script src="/static/js/account.js?v=11"></script>
 {% endblock %}
