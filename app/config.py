@@ -143,7 +143,8 @@ def get_settings() -> Settings:
             allowed_origins.append(render_origin)
 
     return Settings(
-        app_name=os.getenv("APP_NAME", "BUBT LOGIN PORTAL").strip() or "BUBT LOGIN PORTAL",
+        app_name=os.getenv("APP_NAME", "Secure Login & Admin Dashboard").strip()
+        or "Secure Login & Admin Dashboard",
         app_env=app_env,
         debug=debug,
         host=os.getenv("HOST", "127.0.0.1").strip(),

@@ -1,6 +1,6 @@
 # Security Testing & Penetration Test Report (`SECURITY_TEST_REPORT.md`)
 
-**Target Application:** BUBT LOGIN PORTAL — Cyber Security Project (`v1.0.0`)  
+**Target Application:** Secure Login & Admin Dashboard — Cyber Security Project (`v1.0.0`)  
 **Test Date:** 2026-12-08  
 **Methodology:** Automated white-box / grey-box security test suite (`tests/test_security_and_functional.py`) executed via `pytest` against FastAPI `TestClient` over HTTPS (`base_url="https://testserver"`).
 

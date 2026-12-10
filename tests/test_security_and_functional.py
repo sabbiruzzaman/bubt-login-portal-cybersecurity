@@ -438,7 +438,7 @@ def test_admin_dashboard_monitoring_user_mgmt_and_password_change(client: TestCl
     # Dashboard HTML loads for admin
     dash_html = client.get("/dashboard")
     assert dash_html.status_code == 200
-    assert "BUBT LOGIN PORTAL" in dash_html.text
+    assert "Secure Login &amp; Admin Dashboard" in dash_html.text
     assert "Cyber Security Project" in dash_html.text
 
     # Overview & monitoring endpoints
@@ -451,6 +451,16 @@ def test_admin_dashboard_monitoring_user_mgmt_and_password_change(client: TestCl
     assert metrics["active_sessions"] >= 1
 
     assert client.get("/api/admin/monitoring/activity").status_code == 200
+    act_p1 = client.get("/api/admin/monitoring/activity?page=1&page_size=2")
+    assert act_p1.status_code == 200
+    assert len(act_p1.json()["activities"]) == 2
+    assert act_p1.json()["pagination"]["total_items"] >= 4
+    act_p2 = client.get("/api/admin/monitoring/activity?page=2&page_size=2")
+    assert act_p2.status_code == 200
+    assert act_p1.json()["activities"][0]["id"] != act_p2.json()["activities"][0]["id"]
+    assert client.get("/api/admin/monitoring/activity?page=0&page_size=10").status_code == 422
+    assert client.get("/api/admin/monitoring/activity?page=1&page_size=999").status_code == 422
+
     assert client.get("/api/admin/monitoring/logs").status_code == 200
     assert client.get("/api/admin/monitoring/alerts").status_code == 200
     sus_ips = client.get("/api/admin/monitoring/suspicious-ips").json()["suspicious_ips"]

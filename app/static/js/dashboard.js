@@ -31,6 +31,25 @@ document.addEventListener("DOMContentLoaded", function () {
   };
 
   let currentActivityFilter = "all";
+  let activityPage = 1;
+  let logsPage = 1;
+  const PAGE_SIZE = 10;
+
+  function renderPaginationBar(prefix, pagination) {
+    const infoEl = document.getElementById(`${prefix}-page-info`);
+    const numEl = document.getElementById(`${prefix}-page-num`);
+    const prevBtn = document.getElementById(`${prefix}-prev-btn`);
+    const nextBtn = document.getElementById(`${prefix}-next-btn`);
+    if (!infoEl || !numEl || !prevBtn || !nextBtn || !pagination) return;
+
+    const { page, page_size, total_items, total_pages } = pagination;
+    const start = total_items === 0 ? 0 : (page - 1) * page_size + 1;
+    const end = Math.min(total_items, page * page_size);
+    infoEl.textContent = `Showing ${start}-${end} of ${total_items}`;
+    numEl.textContent = `Page ${page} of ${total_pages}`;
+    prevBtn.disabled = page <= 1;
+    nextBtn.disabled = page >= total_pages;
+  }
 
   document.getElementById("mobile-menu-btn").addEventListener("click", function () {
     sidebar.classList.toggle("open");
@@ -129,12 +148,16 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   async function loadActivities() {
-    let url = "/api/admin/monitoring/activity?limit=50";
+    let url = `/api/admin/monitoring/activity?page=${activityPage}&page_size=${PAGE_SIZE}`;
     if (currentActivityFilter === "failed") url += "&success=false";
     if (currentActivityFilter === "success") url += "&success=true";
     if (currentActivityFilter === "unusual") url += "&unusual_only=true";
 
     const data = await apiFetch(url);
+    if (data.pagination) {
+      activityPage = data.pagination.page;
+      renderPaginationBar("activity", data.pagination);
+    }
     const tbody = document.getElementById("activity-tbody");
     clearEl(tbody);
     if (data.activities.length === 0) {
@@ -189,12 +212,23 @@ document.addEventListener("DOMContentLoaded", function () {
 
   async function loadLogs() {
     const sev = document.getElementById("log-severity-filter").value;
-    const url = sev
-      ? `/api/admin/monitoring/logs?severity=${encodeURIComponent(sev)}&limit=80`
-      : "/api/admin/monitoring/logs?limit=80";
+    let url = `/api/admin/monitoring/logs?page=${logsPage}&page_size=${PAGE_SIZE}`;
+    if (sev) url += `&severity=${encodeURIComponent(sev)}`;
     const data = await apiFetch(url);
+    if (data.pagination) {
+      logsPage = data.pagination.page;
+      renderPaginationBar("logs", data.pagination);
+    }
     const tbody = document.getElementById("logs-tbody");
     clearEl(tbody);
+    if (data.logs.length === 0) {
+      const tr = document.createElement("tr");
+      const td = createCell("No matching security logs.");
+      td.colSpan = 7;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
     data.logs.forEach((l) => {
       const tr = document.createElement("tr");
       tr.appendChild(createCell(formatUtc(l.created_at), "mono"));
@@ -454,11 +488,36 @@ document.addEventListener("DOMContentLoaded", function () {
       document.querySelectorAll(".activity-filter").forEach((b) => b.classList.remove("is-active"));
       btn.classList.add("is-active");
       currentActivityFilter = btn.getAttribute("data-filter") || "all";
+      activityPage = 1;
       await loadActivities();
     });
   });
 
-  document.getElementById("log-severity-filter").addEventListener("change", loadLogs);
+  document.getElementById("activity-prev-btn").addEventListener("click", async () => {
+    if (activityPage > 1) {
+      activityPage -= 1;
+      await loadActivities();
+    }
+  });
+  document.getElementById("activity-next-btn").addEventListener("click", async () => {
+    activityPage += 1;
+    await loadActivities();
+  });
+
+  document.getElementById("log-severity-filter").addEventListener("change", async () => {
+    logsPage = 1;
+    await loadLogs();
+  });
+  document.getElementById("logs-prev-btn").addEventListener("click", async () => {
+    if (logsPage > 1) {
+      logsPage -= 1;
+      await loadLogs();
+    }
+  });
+  document.getElementById("logs-next-btn").addEventListener("click", async () => {
+    logsPage += 1;
+    await loadLogs();
+  });
   document.getElementById("refresh-btn").addEventListener("click", () => {
     window.location.reload();
   });

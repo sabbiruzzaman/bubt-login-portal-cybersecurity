@@ -98,14 +98,34 @@ body {
 
 .brand-title {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.15rem;
+  line-height: 1.25;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.015em;
+}
+
+.sidebar .brand-header {
+  gap: 0.68rem;
+  margin-bottom: 1rem;
+}
+
+.sidebar .brand-icon {
+  width: 38px;
+  height: 38px;
+}
+
+.sidebar .brand-title {
+  font-size: 0.96rem;
+  line-height: 1.25;
+}
+
+.sidebar .brand-subtitle {
+  font-size: 0.76rem;
 }
 
 .brand-subtitle {
-  margin: 0.1rem 0 0;
-  font-size: 0.82rem;
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
   color: var(--text-secondary);
 }
 
@@ -817,6 +837,36 @@ body {
 
 .data-table tbody tr:hover {
   background: rgba(22, 35, 59, 0.55);
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.pagination-info {
+  font-size: 0.8rem;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pagination-page {
+  font-size: 0.8rem;
+  font-family: var(--font-mono);
+  color: var(--accent-cyan-hover);
+  padding: 0 0.4rem;
 }
 
 /* ==================== SECURITY STATUS & MFA ==================== */

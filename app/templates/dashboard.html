@@ -187,6 +187,14 @@
               <tbody id="activity-tbody"></tbody>
             </table>
           </div>
+          <div class="pagination-bar" aria-label="Login activity pagination">
+            <span id="activity-page-info" class="pagination-info">Showing 0 of 0</span>
+            <div class="pagination-controls">
+              <button type="button" id="activity-prev-btn" class="btn btn-secondary btn-sm" disabled>Previous</button>
+              <span id="activity-page-num" class="pagination-page">Page 1 of 1</span>
+              <button type="button" id="activity-next-btn" class="btn btn-secondary btn-sm" disabled>Next</button>
+            </div>
+          </div>
         </article>
       </section>
 
@@ -244,6 +252,14 @@
               </thead>
               <tbody id="logs-tbody"></tbody>
             </table>
+          </div>
+          <div class="pagination-bar" aria-label="Security logs pagination">
+            <span id="logs-page-info" class="pagination-info">Showing 0 of 0</span>
+            <div class="pagination-controls">
+              <button type="button" id="logs-prev-btn" class="btn btn-secondary btn-sm" disabled>Previous</button>
+              <span id="logs-page-num" class="pagination-page">Page 1 of 1</span>
+              <button type="button" id="logs-next-btn" class="btn btn-secondary btn-sm" disabled>Next</button>
+            </div>
           </div>
         </article>
       </section>
@@ -509,5 +525,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/dashboard.js?v=7"></script>
+<script src="/static/js/dashboard.js?v=9"></script>
 {% endblock %}

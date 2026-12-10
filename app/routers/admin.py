@@ -115,17 +115,33 @@ def get_dashboard_overview(
 def get_login_activity(
     success: bool | None = Query(default=None),
     unusual_only: bool = Query(default=False),
-    limit: int = Query(default=50, ge=1, le=200),
+    page: int = Query(default=1, ge=1, le=10000),
+    page_size: int = Query(default=10, ge=1, le=100),
+    limit: int | None = Query(default=None, ge=1, le=200),
     _auth: AuthContext = Depends(require_roles("admin", "analyst")),
     db: Session = Depends(get_db),
 ) -> dict:
-    stmt = select(LoginActivity).order_by(LoginActivity.created_at.desc()).limit(limit)
+    effective_size = limit if limit is not None else page_size
+    filters = []
     if success is not None:
-        stmt = stmt.where(LoginActivity.success.is_(success))
+        filters.append(LoginActivity.success.is_(success))
     if unusual_only:
-        stmt = stmt.where(LoginActivity.is_unusual.is_(True))
+        filters.append(LoginActivity.is_unusual.is_(True))
 
-    rows = db.scalars(stmt).all()
+    count_stmt = select(func.count(LoginActivity.id))
+    stmt = select(LoginActivity)
+    if filters:
+        count_stmt = count_stmt.where(*filters)
+        stmt = stmt.where(*filters)
+
+    total_items = int(db.scalar(count_stmt) or 0)
+    total_pages = max(1, (total_items + effective_size - 1) // effective_size)
+    current_page = min(page, total_pages)
+    offset = (current_page - 1) * effective_size
+
+    rows = db.scalars(
+        stmt.order_by(LoginActivity.created_at.desc()).offset(offset).limit(effective_size)
+    ).all()
     return {
         "activities": [
             {
@@ -141,7 +157,13 @@ def get_login_activity(
                 "created_at": ensure_utc(row.created_at).isoformat(),
             }
             for row in rows
-        ]
+        ],
+        "pagination": {
+            "page": current_page,
+            "page_size": effective_size,
+            "total_items": total_items,
+            "total_pages": total_pages,
+        },
     }
 
 
@@ -149,17 +171,33 @@ def get_login_activity(
 def get_security_logs(
     severity: str | None = Query(default=None, pattern="^(INFO|WARNING|HIGH|CRITICAL)$"),
     event_type: str | None = Query(default=None, max_length=64),
-    limit: int = Query(default=80, ge=1, le=200),
+    page: int = Query(default=1, ge=1, le=10000),
+    page_size: int = Query(default=10, ge=1, le=100),
+    limit: int | None = Query(default=None, ge=1, le=200),
     _auth: AuthContext = Depends(require_roles("admin", "analyst")),
     db: Session = Depends(get_db),
 ) -> dict:
-    stmt = select(SecurityLog).order_by(SecurityLog.created_at.desc()).limit(limit)
+    effective_size = limit if limit is not None else page_size
+    filters = []
     if severity:
-        stmt = stmt.where(SecurityLog.severity == severity)
+        filters.append(SecurityLog.severity == severity)
     if event_type:
-        stmt = stmt.where(SecurityLog.event_type == event_type)
+        filters.append(SecurityLog.event_type == event_type)
 
-    rows = db.scalars(stmt).all()
+    count_stmt = select(func.count(SecurityLog.id))
+    stmt = select(SecurityLog)
+    if filters:
+        count_stmt = count_stmt.where(*filters)
+        stmt = stmt.where(*filters)
+
+    total_items = int(db.scalar(count_stmt) or 0)
+    total_pages = max(1, (total_items + effective_size - 1) // effective_size)
+    current_page = min(page, total_pages)
+    offset = (current_page - 1) * effective_size
+
+    rows = db.scalars(
+        stmt.order_by(SecurityLog.created_at.desc()).offset(offset).limit(effective_size)
+    ).all()
     return {
         "logs": [
             {
@@ -176,7 +214,13 @@ def get_security_logs(
                 "created_at": ensure_utc(row.created_at).isoformat(),
             }
             for row in rows
-        ]
+        ],
+        "pagination": {
+            "page": current_page,
+            "page_size": effective_size,
+            "total_items": total_items,
+            "total_pages": total_pages,
+        },
     }
 
 
